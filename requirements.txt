@@ -1,0 +1,4 @@
+# Runtime transcription dependencies. Update and lock resolved transitive versions
+# in a tested release environment before public production rollout.
+faster-whisper>=1.1,<2
+yt-dlp[default]>=2026.1

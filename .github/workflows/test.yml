@@ -1,0 +1,31 @@
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -B -m unittest discover -v
+      - run: node --test
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker build -t lyrics-learn:test .
+      - run: |
+          docker run -d --name lyrics-test -p 127.0.0.1:8000:8000 lyrics-learn:test
+          trap 'docker logs lyrics-test; docker rm -f lyrics-test' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail http://127.0.0.1:8000/healthz; then exit 0; fi
+            sleep 2
+          done
+          exit 1

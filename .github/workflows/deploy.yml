@@ -1,0 +1,116 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -B -m unittest discover -v
+      - run: node --test
+
+  publish-ghcr:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            INSTALL_WHISPER_MODEL=${{ vars.INSTALL_WHISPER_MODEL || '0' }}
+            WHISPER_MODEL=${{ vars.WHISPER_MODEL || 'base.en' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-huggingface:
+    needs: verify
+    if: ${{ vars.HF_SPACE_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Push to Hugging Face Space
+        if: ${{ secrets.HF_TOKEN != '' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python - <<'PY'
+          from pathlib import Path
+          readme = Path("README.md")
+          text = readme.read_text(encoding="utf-8")
+          header = (
+              "---\n"
+              "title: Lyrics Learn\n"
+              "emoji: 🎵\n"
+              "colorFrom: yellow\n"
+              "colorTo: gray\n"
+              "sdk: docker\n"
+              "app_port: 8000\n"
+              "---\n\n"
+          )
+          if not text.startswith("---\n"):
+              readme.write_text(header + text, encoding="utf-8")
+          dockerfile = Path("Dockerfile")
+          df_text = dockerfile.read_text(encoding="utf-8")
+          if "LYRICS_AUTO_DOWNLOAD_MODEL=" not in df_text:
+              df_text = df_text.replace(
+                  "LYRICS_HOST=0.0.0.0 LYRICS_PORT=8000",
+                  "LYRICS_HOST=0.0.0.0 LYRICS_PORT=8000 LYRICS_AUTO_DOWNLOAD_MODEL=1",
+                  1,
+              )
+              dockerfile.write_text(df_text, encoding="utf-8")
+          PY
+          git add README.md Dockerfile
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: add Hugging Face Space metadata"
+          fi
+          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_ID}" HEAD:refs/heads/main
+
+  deploy-render:
+    needs: verify
+    if: ${{ vars.RENDER_DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy hook
+        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK_URL"

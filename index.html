@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f59e0b">
+  <title>Lyrics Learn</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="./favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="manifest" href="./site.webmanifest">
+  <script src="./theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@300..700&amp;display=swap">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="site-header">
+    <span class="wordmark">
+      <img class="brand-mark" src="./logo.svg" alt="" width="32" height="32">
+      <span>Lyrics Learn</span>
+    </span>
+    <button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode">
+      <svg class="moon-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/></svg>
+      <svg class="sun-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+    </button>
+  </header>
+  <main>
+    <section id="start" aria-labelledby="start-heading">
+      <header class="hero">
+        <p class="eyebrow">English listening practice</p>
+        <h1 id="start-heading">Hear it. Type it.</h1>
+        <p>Practice English one line at a time with a song you love.</p>
+      </header>
+
+      <form id="song-form">
+        <label for="url">YouTube link</label>
+        <div class="link-field">
+          <input id="url" type="url" placeholder="Paste a YouTube link" required>
+          <button id="transcribe-link" value="transcribe" disabled>Continue <span aria-hidden="true">→</span></button>
+        </div>
+        <p class="muted note">Only use audio you have permission to download.</p>
+        <p id="startup-status" class="muted note" role="status">If Continue stays disabled, open the app through the local server with JavaScript enabled.</p>
+        <p id="import-status" role="status"></p>
+        <div id="import-progress" class="import-progress" hidden>
+          <progress id="import-meter" max="100" value="0" aria-label="Estimated song preparation progress"></progress>
+          <p class="import-caption"><span id="import-stage" role="status"></span> <span aria-hidden="true">·</span> <span id="import-percent" aria-hidden="true"></span></p>
+        </div>
+      </form>
+      <div class="source-options">
+        <button type="button" class="quiet options-trigger" popovertarget="source-options">More sources <span aria-hidden="true">···</span></button>
+        <div id="source-options" class="options-panel" popover>
+          <button id="demo" type="button" class="quiet">Try the spoken demo</button>
+          <details id="subtitle-options" class="disclosure">
+            <summary>Use existing subtitles</summary>
+            <label for="file">Subtitle file (.lrc, .vtt or .srt)</label>
+            <input id="file" type="file" accept=".lrc,.vtt,.srt,text/plain,text/vtt">
+            <label for="lyrics">Or paste synced lyrics</label>
+            <textarea id="lyrics" rows="4" placeholder="[00:12.50] First line"></textarea>
+            <div class="actions">
+              <button id="load-subtitles" form="song-form" value="subtitles" class="secondary" disabled>Load subtitles</button>
+            </div>
+            <p class="muted note">Leave both blank to look for public English captions.</p>
+          </details>
+          <details id="media-options" class="disclosure">
+            <summary>Use a local audio or video file</summary>
+            <form id="media-form">
+              <label for="media-file">English audio, up to 50 MB and 10 minutes</label>
+              <input id="media-file" type="file" accept=".mp3,.mp4,.wav,.m4a,.webm" required>
+              <div class="actions"><button id="transcribe" class="secondary">Transcribe file</button></div>
+              <p id="media-status" role="status"></p>
+            </form>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="review" aria-labelledby="review-heading" hidden>
+      <button id="review-back" class="quiet" type="button">← Start over</button>
+      <h2 id="review-heading" tabindex="-1">Review your lyrics</h2>
+      <p id="draft-note" class="muted" role="status"></p>
+      <label for="draft">Correct the words or timestamps before using this LRC</label>
+      <textarea id="draft" rows="8" spellcheck="false"></textarea>
+      <details id="reference-tools" class="disclosure">
+        <summary>Compare with reference lyrics</summary>
+        <label for="reference">Reference lyrics (optional, plain text or LRC)</label>
+        <textarea id="reference" rows="5" placeholder="Paste the lyrics for this recording, not the page link"></textarea>
+        <details>
+          <summary>Find reference lyrics on LRCLIB</summary>
+          <form id="reference-search">
+            <label for="reference-track">Song title</label>
+            <input id="reference-track" required maxlength="200">
+            <label for="reference-artist">Artist (optional)</label>
+            <input id="reference-artist" maxlength="200">
+            <div class="actions"><button id="search-lyrics">Search lyrics</button></div>
+            <p>Only the song title and artist are sent to LRCLIB.</p>
+          </form>
+          <p id="lookup-status" role="status"></p>
+          <ul id="lookup-results" hidden></ul>
+        </details>
+        <div class="actions">
+          <button id="compare-reference" type="button" class="secondary">Compare with reference</button>
+          <button id="preview-full-reference" type="button" class="secondary">Preview full replacement</button>
+        </div>
+        <p id="comparison-status" role="status"></p>
+        <div id="full-reference-preview" hidden>
+          <p id="full-reference-status" role="status"></p>
+          <label for="full-reference-lrc">Full lyrics on the original timestamps</label>
+          <textarea id="full-reference-lrc" rows="8" readonly></textarea>
+          <div class="actions"><button id="apply-full-reference" type="button">Replace draft with full lyrics</button></div>
+        </div>
+        <ul id="suggestions" hidden></ul>
+        <details id="manual-review" hidden>
+          <summary>Differences to check manually</summary>
+          <ul id="manual-differences"></ul>
+        </details>
+      </details>
+      <div class="actions">
+        <button id="practice-draft" type="button">Start practice</button>
+        <button id="save-review" type="button" class="secondary" hidden>Save to library</button>
+        <button id="download-draft" type="button" class="secondary">Download LRC</button>
+      </div>
+      <p id="review-status" role="status"></p>
+    </section>
+
+    <section id="practice" aria-labelledby="practice-heading" hidden>
+      <h2 id="practice-heading" class="sr-only" tabindex="-1">Spoken demo</h2>
+      <div class="toolbar practice-nav">
+        <button id="practice-back" class="icon-button" type="button" aria-label="Back to song selection" title="Back to song selection">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7 7-7-7 7-7"/></svg>
+        </button>
+        <div class="practice-progress">
+          <p id="progress"></p>
+          <span id="timing-info" title="Estimated lyric timing" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span class="sr-only">Estimated lyric timing</span>
+          </span>
+        </div>
+        <button type="button" class="icon-button" popovertarget="practice-options" aria-label="Practice options" title="Practice options">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/><path class="icon-knobs" d="M9 4v4m6 2v4m-5 2v4"/></svg>
+        </button>
+        <div id="practice-options" class="options-panel" popover>
+          <div class="select-field">
+            <label for="mode">Practice mode</label>
+            <select id="mode">
+              <option value="missing">Missing words</option>
+              <option value="typing">Song typing</option>
+            </select>
+          </div>
+          <div id="difficulty-field" class="select-field">
+            <label for="level">Difficulty</label>
+            <select id="level">
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <p id="typing-hint" class="muted note"></p>
+          <p id="timing-note" class="muted note" hidden>Lyric timing is estimated from the audio.</p>
+          <div class="actions practice-tools">
+            <button id="edit-draft" type="button" class="quiet" hidden>Edit lyrics</button>
+            <button id="download" type="button" class="quiet" hidden>Download LRC</button>
+          </div>
+        </div>
+      </div>
+      <div id="video" class="video" hidden></div>
+      <video id="local-video" class="local-media" controls preload="metadata" hidden></video>
+      <audio id="local-audio" class="local-media" controls preload="metadata" hidden></audio>
+      <p id="playback-status" role="status"></p>
+      <form id="answer-form">
+        <label id="answer-label" class="sr-only" for="answer">Type the missing words</label>
+        <div class="typing-area">
+          <p id="prompt" class="prompt" aria-hidden="true"></p>
+          <input id="answer" aria-describedby="prompt-description typing-hint" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <p id="prompt-description" class="sr-only"></p>
+      </form>
+      <p id="feedback" class="feedback" role="status"></p>
+      <div class="playback-controls">
+        <button id="listen" class="icon-button primary-icon" type="button" aria-label="Play line" title="Play line">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5.5v13l10-6.5Z" fill="currentColor"/></svg>
+        </button>
+        <button id="reveal" class="icon-button" type="button" aria-label="Show answer" title="Show answer">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+        </button>
+        <button id="next" class="icon-button" type="button" aria-label="Next line" title="Next line" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
+        </button>
+        <button id="restart" class="icon-button" type="button" aria-label="Practice again" title="Practice again" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.6 6.4M3 6v6h6"/></svg>
+        </button>
+      </div>
+
+    </section>
+
+  </main>
+</body>
+</html>

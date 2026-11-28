@@ -1,0 +1,908 @@
+import { answerLetters, letterFeedback, makeExercise, matches, parseLrc, videoId } from './game.mjs';
+import { captionsToLrc, parseCaptions, phraseCues } from './captions.mjs';
+import { applyReferenceSuggestion, availableReferences, buildFullReferenceDraft, compareReference, referenceSearchUrl, suggestSongSearch } from './reference.mjs';
+
+const ui = (id) => document.getElementById(id);
+const demo = [
+  'Take a breath and start again.',
+  'I left my worries at the door.',
+  'We can make it through the rain.',
+  'The morning brings another chance.',
+].map((text) => ({ text }));
+
+let lines = demo;
+let songId = null;
+let index = 0;
+let correct = 0;
+let exercise;
+let answered = false;
+let advanceTimer;
+let slotGroups = [];
+let typingLetters = [];
+let cursorSlot;
+let player;
+let ready = false;
+let apiPromise;
+let importVersion = 0;
+let importController;
+let progressAnimation;
+let sourceVersion = 0;
+let exportLrc = '';
+let localPlayer;
+let localUrl;
+let localEnd;
+let draftSource;
+let playedIndex;
+let youtubeBoundaryTimer;
+let cueInProgress = false;
+let advanceAtCueEnd = false;
+
+function showStage(stage, focusId) {
+  closeOptions('source-options');
+  closeOptions('practice-options');
+  for (const id of ['start', 'review', 'practice']) ui(id).hidden = id !== stage;
+  if (focusId) ui(focusId).focus();
+}
+
+function closeOptions(id) {
+  const panel = ui(id);
+  if (panel.matches?.(':popover-open')) panel.hidePopover();
+}
+
+function clearYoutubeBoundary() {
+  clearInterval(youtubeBoundaryTimer);
+  youtubeBoundaryTimer = undefined;
+}
+
+function stopPlayback() {
+  cueInProgress = false;
+  playedIndex = undefined;
+  clearYoutubeBoundary();
+  localEnd = undefined;
+  if (localPlayer) localPlayer.pause();
+  else if (!songId) window.speechSynthesis?.cancel();
+  else if (ready) player.pauseVideo();
+}
+
+const songTyping = () => ui('mode').value === 'typing';
+
+function updateListen() {
+  ui('listen').disabled = index >= lines.length || (!localPlayer && (songId ? !ready : !window.speechSynthesis));
+}
+
+function renderLine() {
+  clearTimeout(advanceTimer);
+  advanceTimer = undefined;
+  advanceAtCueEnd = false;
+  const finished = index === lines.length;
+  const typing = songTyping();
+  answered = false;
+  ui('level').disabled = finished;
+  ui('difficulty-field').hidden = typing;
+  ui('answer-label').textContent = typing ? 'Type the full lyric' : 'Type the missing words';
+  ui('typing-hint').textContent = typing
+    ? 'Type the lyric to advance. Spaces, punctuation, and capitalization are optional.'
+    : 'Spaces, punctuation, and capitalization are optional.';
+  ui('answer-form').hidden = finished;
+  ui('restart').hidden = !finished;
+  ui('listen').hidden = finished;
+  ui('reveal').hidden = finished || typing;
+  ui('next').hidden = true;
+  ui('feedback').classList.remove('sr-only');
+  ui('feedback').textContent = '';
+  ui('progress').textContent = finished
+    ? `Practice complete · ${correct}/${lines.length} lines correct`
+    : `Line ${index + 1} of ${lines.length}`;
+  updateListen();
+  if (finished) return;
+  if (typing) {
+    exercise = { expected: lines[index].text };
+    renderTyping(exercise.expected);
+  } else {
+    exercise = makeExercise(lines[index].text, ui('level').value);
+    renderSlots();
+  }
+  ui('answer').value = '';
+  ui('answer').readOnly = false;
+  ui('reveal').disabled = false;
+  const nextAction = index === lines.length - 1 ? 'See result' : 'Next line';
+  ui('next').setAttribute('aria-label', nextAction);
+  ui('next').setAttribute('title', nextAction);
+  markCursor(typing ? typingLetters : slotGroups.flat(), 0);
+}
+
+function markCursor(slots, position) {
+  cursorSlot?.removeAttribute('data-cursor');
+  cursorSlot = slots[position] ?? slots.at(-1);
+  cursorSlot?.setAttribute('data-cursor', position >= slots.length ? 'after' : 'before');
+}
+
+function resetPrompt() {
+  const prompt = ui('prompt');
+  prompt.replaceChildren();
+  prompt.classList.remove('is-correct');
+  slotGroups = [];
+  typingLetters = [];
+  cursorSlot = undefined;
+  return prompt;
+}
+
+function renderTyping(text) {
+  const prompt = resetPrompt();
+  for (const character of text.normalize('NFC')) {
+    if (!answerLetters(character).length) {
+      prompt.append(character);
+      continue;
+    }
+    const letter = document.createElement('span');
+    letter.className = 'typing-letter';
+    letter.textContent = character;
+    typingLetters.push(letter);
+    prompt.append(letter);
+  }
+  ui('prompt-description').textContent = text;
+}
+
+function renderSlots(parts = exercise.parts) {
+  const prompt = resetPrompt();
+  const description = [];
+  for (const part of parts) {
+    if ('text' in part) {
+      prompt.append(part.text);
+      description.push(part.text);
+      continue;
+    }
+    const word = document.createElement('span');
+    word.className = 'slot-word';
+    const group = [];
+    for (const character of part.slots) {
+      if (character !== null) {
+        word.append(character);
+        continue;
+      }
+      const slot = document.createElement('span');
+      slot.className = 'letter-slot';
+      word.append(slot);
+      group.push(slot);
+    }
+    slotGroups.push(group);
+    prompt.append(word);
+    description.push(`[${group.length}-character blank]`);
+  }
+  ui('prompt-description').textContent = description.join('');
+}
+
+function youtubeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  apiPromise ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    const fail = () => {
+      clearTimeout(timeout);
+      script.remove();
+      reject(new Error('YouTube did not load. Check your connection and load the song again.'));
+    };
+    const timeout = setTimeout(fail, 12000);
+    window.onYouTubeIframeAPIReady = () => {
+      clearTimeout(timeout);
+      resolve(window.YT);
+    };
+    script.onerror = fail;
+    document.head.append(script);
+  }).catch((error) => {
+    apiPromise = undefined;
+    throw error;
+  });
+  return apiPromise;
+}
+
+async function mountPlayer(id, version) {
+  const status = ui('playback-status');
+  status.textContent = 'Connecting to YouTube…';
+  try {
+    const YT = await youtubeApi();
+    if (version !== sourceVersion) return;
+    const slot = document.createElement('div');
+    ui('video').append(slot);
+    const timeout = setTimeout(() => {
+      if (version === sourceVersion && !ready) {
+        status.textContent = 'The player is not responding. Try loading the song again.';
+      }
+    }, 12000);
+    player = new YT.Player(slot, {
+      videoId: id,
+      playerVars: { origin: location.origin, playsinline: 1 },
+      events: {
+        onReady() {
+          clearTimeout(timeout);
+          if (version !== sourceVersion) return;
+          ready = true;
+          status.textContent = '';
+          updateListen();
+        },
+        onError() {
+          clearTimeout(timeout);
+          if (version !== sourceVersion) return;
+          clearYoutubeBoundary();
+          playedIndex = undefined;
+          ready = false;
+          finishCue();
+          status.textContent = 'This video could not be played here. Try another embeddable video.';
+          updateListen();
+        },
+        onAutoplayBlocked() {
+          if (version !== sourceVersion) return;
+          clearYoutubeBoundary();
+          playedIndex = undefined;
+          finishCue();
+          status.textContent = 'Automatic playback was blocked. Select Play line to continue.';
+        },
+        onStateChange({ data }) {
+          if (version === sourceVersion && data === 0) {
+            clearYoutubeBoundary();
+            finishCue();
+          }
+        },
+      },
+    });
+  } catch (error) {
+    if (version === sourceVersion) status.textContent = error.message;
+  }
+}
+
+function setSource(newLines, newId, mediaFile = null) {
+  stopPlayback();
+  if (localPlayer) {
+    localPlayer.hidden = true;
+    localPlayer.removeAttribute('src');
+    localPlayer.load();
+    URL.revokeObjectURL(localUrl);
+    localPlayer = localUrl = undefined;
+  }
+  if (mediaFile) {
+    const isVideo = mediaFile.type.startsWith('video/') || /\.(mp4|webm)$/i.test(mediaFile.name);
+    localPlayer = ui(isVideo ? 'local-video' : 'local-audio');
+    localUrl = URL.createObjectURL(mediaFile);
+    localPlayer.src = localUrl;
+    localPlayer.hidden = false;
+  }
+  const version = ++sourceVersion;
+  player?.destroy();
+  player = undefined;
+  ready = false;
+  songId = newId;
+  lines = newLines;
+  index = correct = 0;
+  exportLrc = '';
+  ui('download').hidden = true;
+  ui('edit-draft').hidden = true;
+  ui('timing-note').hidden = true;
+  ui('timing-info').hidden = true;
+  ui('practice-heading').textContent = mediaFile ? mediaFile.name : newId ? 'YouTube practice' : 'Spoken demo';
+  ui('video').replaceChildren();
+  ui('video').hidden = !newId;
+  ui('playback-status').textContent = !mediaFile && !newId && !window.speechSynthesis
+    ? 'This browser does not support spoken playback.' : '';
+  renderLine();
+  if (newId) void mountPlayer(newId, version);
+}
+
+for (const media of [ui('local-video'), ui('local-audio')]) {
+  media.addEventListener('timeupdate', () => {
+    if (media === localPlayer && localEnd !== undefined && media.currentTime >= localEnd) {
+      localEnd = undefined;
+      if (!finishCue()) media.pause();
+    }
+  });
+  media.addEventListener('ended', () => {
+    if (media === localPlayer) {
+      localEnd = undefined;
+      finishCue();
+    }
+  });
+}
+
+function finishCue() {
+  if (!cueInProgress) return false;
+  cueInProgress = false;
+  if (!advanceAtCueEnd) return false;
+  advanceLine();
+  return true;
+}
+
+function canResume(position, line, previous) {
+  if (!previous || !Number.isFinite(position) || position >= (line.end ?? Infinity)) return false;
+  const adjacent = Math.abs((previous.end ?? previous.start) - line.start) <= 0.35;
+  return position >= line.start - 0.15 || (adjacent && position >= previous.start - 0.15);
+}
+
+function playLine(continueFromPrevious = false) {
+  const line = lines[index];
+  if (!line || (songId && !ready)) return;
+  if ((localPlayer || songId) && advanceTimer !== undefined) {
+    clearTimeout(advanceTimer);
+    advanceTimer = undefined;
+    advanceAtCueEnd = true;
+  }
+  const status = ui('playback-status');
+  const previous = continueFromPrevious && playedIndex === index - 1 ? lines[index - 1] : undefined;
+  if (localPlayer) {
+    const media = localPlayer;
+    status.textContent = '';
+    playedIndex = index;
+    cueInProgress = true;
+    const playbackIndex = index;
+    localEnd = line.end;
+    if (!canResume(media.currentTime, line, previous)) media.currentTime = line.start;
+    media.play().catch((error) => {
+      if (media === localPlayer && playbackIndex === index && error.name !== 'AbortError') {
+        finishCue();
+        status.textContent = 'This browser could not play the file.';
+      }
+    });
+  } else if (songId) {
+    status.textContent = '';
+    clearYoutubeBoundary();
+    const oldPosition = player.getCurrentTime();
+    const seeking = !canResume(oldPosition, line, previous);
+    cueInProgress = true;
+    playedIndex = index;
+    if (seeking) player.seekTo(line.start, true);
+    player.playVideo();
+    if (line.end !== undefined) {
+      // The iframe may briefly report its old time after a seek.
+      const seekDeadline = performance.now() + 1000;
+      let awaitingSeek = seeking && oldPosition >= line.end;
+      youtubeBoundaryTimer = setInterval(() => {
+        const position = player.getCurrentTime();
+        if (awaitingSeek) {
+          if (position >= line.end && performance.now() < seekDeadline) return;
+          awaitingSeek = false;
+        }
+        if (position >= line.end) {
+          clearYoutubeBoundary();
+          if (!finishCue()) player.pauseVideo();
+        }
+      }, 100);
+    }
+  } else {
+    if (!window.speechSynthesis) return;
+    status.textContent = '';
+    window.speechSynthesis.cancel();
+    const speech = new SpeechSynthesisUtterance(line.text);
+    speech.lang = 'en-US';
+    speech.rate = 0.85;
+    speech.onerror = ({ error }) => {
+      if (error !== 'canceled' && error !== 'interrupted' && !songId) {
+        status.textContent = 'The demo could not speak. Check that your browser has an English voice.';
+      }
+    };
+    window.speechSynthesis.speak(speech);
+  }
+}
+ui('listen').addEventListener('click', () => {
+  playLine();
+  if (songTyping() && !answered) ui('answer').focus();
+});
+
+function updateAnswer(event) {
+  if (answered || index >= lines.length) return;
+  const input = ui('answer');
+  const letters = letterFeedback(input.value, exercise.expected);
+  const typing = songTyping();
+  const slots = typing ? typingLetters : slotGroups.flat();
+  slots.forEach((slot, position) => {
+    const typed = letters[position];
+    const base = typing ? 'typing-letter' : 'letter-slot';
+    if (!typing) slot.textContent = typed?.character ?? '';
+    slot.className = typed ? `${base} ${typed.correct ? 'is-match' : 'is-mismatch'}` : base;
+  });
+  markCursor(slots, letters.length);
+  if (event.isComposing) return;
+  if (!matches(input.value, exercise.expected)) {
+    ui('feedback').textContent = letters.length > slots.length ? 'Too many characters.'
+      : letters.length === slots.length ? 'Not quite.' : '';
+    return;
+  }
+  answered = true;
+  cursorSlot?.removeAttribute('data-cursor');
+  correct += 1;
+  input.readOnly = true;
+  ui('reveal').disabled = true;
+  ui('prompt').classList.add('is-correct');
+  ui('feedback').classList.add('sr-only');
+  ui('feedback').textContent = 'Correct!';
+  if (cueInProgress) advanceAtCueEnd = true;
+  else advanceTimer = setTimeout(advanceLine, 550);
+}
+
+ui('answer-form').addEventListener('submit', (event) => event.preventDefault());
+ui('answer').addEventListener('input', updateAnswer);
+ui('answer').addEventListener('compositionend', updateAnswer);
+ui('reveal').addEventListener('click', () => {
+  if (answered || songTyping()) return;
+  answered = true;
+  ui('answer').readOnly = true;
+  ui('reveal').disabled = true;
+  ui('next').hidden = false;
+  renderSlots([{ text: lines[index].text.normalize('NFC') }]);
+  ui('feedback').classList.add('sr-only');
+  ui('feedback').textContent = `Answer: ${lines[index].text}`;
+  ui('next').focus();
+});
+
+function advanceLine() {
+  if (!answered || index >= lines.length) return;
+  index += 1;
+  renderLine();
+  if (index === lines.length || (!songId && !localPlayer)) stopPlayback();
+  else playLine(true);
+  (index === lines.length ? ui('restart') : ui('answer')).focus();
+}
+ui('next').addEventListener('click', advanceLine);
+ui('restart').addEventListener('click', () => {
+  index = correct = 0;
+  renderLine();
+  ui('answer').focus();
+});
+ui('level').addEventListener('change', () => {
+  stopPlayback();
+  index = correct = 0;
+  renderLine();
+});
+ui('mode').addEventListener('change', () => {
+  stopPlayback();
+  index = correct = 0;
+  renderLine();
+});
+
+ui('url').addEventListener('invalid', () => closeOptions('source-options'));
+
+const importStages = {
+  cache: 'Checking the lyrics library…',
+  download: 'Downloading the audio…',
+  transcribe: 'Transcribing the audio…',
+  format: 'Preparing timed lyrics…',
+  correct: 'Checking the transcript against reference lyrics…',
+};
+
+function cancelImport() {
+  importController?.abort();
+  importController = undefined;
+  stopProgressAnimation();
+  ui('import-progress').hidden = true;
+  ui('transcribe-link').disabled = ui('load-subtitles').disabled = false;
+  return ++importVersion;
+}
+
+function stopProgressAnimation() {
+  if (!progressAnimation) return;
+  window.clearTimeout(progressAnimation.timer);
+  progressAnimation.resolve();
+  progressAnimation = undefined;
+}
+
+function renderImportPercent(value) {
+  const percent = Math.floor(value);
+  ui('import-meter').value = value;
+  const label = `${percent}% estimated`;
+  if (ui('import-percent').textContent !== label) ui('import-percent').textContent = label;
+}
+
+function easeImportPercent(target, finished) {
+  if (progressAnimation?.target === target) return progressAnimation.done;
+  stopProgressAnimation();
+  const initial = Number(ui('import-meter').value);
+  if (!window.setTimeout || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      || !Number.isFinite(initial) || initial >= target) {
+    renderImportPercent(target);
+    return;
+  }
+  const started = performance.now();
+  const duration = finished ? 500 : 1450;
+  const animation = { target };
+  animation.done = new Promise((resolve) => { animation.resolve = resolve; });
+  progressAnimation = animation;
+  const tick = () => {
+    const elapsed = performance.now() - started;
+    const fraction = Math.min(elapsed / duration, 1);
+    renderImportPercent(initial + (target - initial) * (1 - (1 - fraction) ** 3));
+    if (elapsed >= duration + (finished ? 120 : 0)) stopProgressAnimation();
+    else animation.timer = window.setTimeout(tick, 24);
+  };
+  animation.timer = window.setTimeout(tick, 24);
+  return animation.done;
+}
+
+function showImportProgress(job) {
+  const finished = job.status === 'done';
+  const message = finished ? 'Lyrics ready.' : importStages[job.stage];
+  if (message && ui('import-stage').textContent !== message) ui('import-stage').textContent = message;
+  if (Number.isFinite(job.progress) && job.progress >= 0 && job.progress <= 100) {
+    return easeImportPercent(job.progress, finished);
+  }
+}
+
+function pollDelay(signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, 800);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+async function importSong(id, signal) {
+  const { jobId } = await requestJson('/api/jobs', 'application/json', JSON.stringify({ videoId: id }), signal);
+  if (typeof jobId !== 'string' || !jobId) throw new Error('The server did not start a lyrics job.');
+  for (;;) {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { signal, cache: 'no-store' });
+    if (!response.ok) throw new Error('Could not check the lyrics job. Try the link again.');
+    const job = await response.json();
+    signal.throwIfAborted();
+    if (job.status === 'done' && job.result) {
+      await showImportProgress(job);
+      signal.throwIfAborted();
+      return job.result;
+    }
+    if (job.status !== 'running') throw new Error(job.error ?? 'Could not prepare this song.');
+    showImportProgress(job);
+    await pollDelay(signal);
+  }
+}
+
+ui('song-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  closeOptions('source-options');
+  const version = cancelImport();
+  const status = ui('import-status');
+  status.textContent = '';
+  try {
+    const id = videoId(ui('url').value);
+    if (!id) throw new Error('Enter a valid YouTube link.');
+    if (event.submitter?.value !== 'subtitles') {
+      const linkButton = ui('transcribe-link');
+      const subtitleButton = ui('load-subtitles');
+      linkButton.disabled = subtitleButton.disabled = true;
+      importController = new AbortController();
+      ui('import-stage').textContent = 'Starting the lyrics job…';
+      renderImportPercent(0);
+      ui('import-progress').hidden = false;
+      try {
+        const result = await importSong(id, importController.signal);
+        if (version !== importVersion) return;
+        const draft = result.reviewedLrc || captionsToLrc(result.cues ?? []);
+        if (!parseLrc(draft).length) throw new Error('No playable lyric lines were found.');
+        const needsReference = !result.reviewedLrc && result.needsReference !== false;
+        showDraft(draft, { videoId: id, title: result.title, timingApproximate: result.timingApproximate }, result.reference, result.title, needsReference
+          ? 'We couldn’t confidently match reference lyrics. Check this draft before you practice.'
+          : 'The lyrics are ready to practice.');
+        if (needsReference) {
+          showStage('review', 'review-heading');
+        } else {
+          loadDraftIntoPractice(draft, draftSource);
+          showStage('practice', 'practice-heading');
+        }
+      } finally {
+        if (version === importVersion) {
+          stopProgressAnimation();
+          importController = undefined;
+          ui('import-progress').hidden = true;
+          linkButton.disabled = subtitleButton.disabled = false;
+        }
+      }
+      return;
+    }
+    const file = ui('file').files[0];
+    const pasted = ui('lyrics').value.trim();
+    let source = file ? await file.text() : pasted;
+    let fromYouTube = false;
+    if (!file && !pasted) {
+      fromYouTube = true;
+      status.textContent = 'Looking for public English subtitles…';
+      const response = await fetch('/api/captions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoId: id }),
+        signal: AbortSignal.timeout(40000),
+      });
+      if (!response.headers.get('Content-Type')?.includes('application/json')) {
+        throw new Error('Start the app with python server.py to look up subtitles.');
+      }
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      source = result.captions;
+    }
+    if (version !== importVersion) return;
+    const usesCaptions = fromYouTube || /\.(vtt|srt)$/i.test(file?.name ?? '') || source.includes(' --> ');
+    const imported = usesCaptions ? phraseCues(parseCaptions(source)) : parseLrc(source);
+    if (!imported.length) throw new Error('No playable lines found in the subtitle track.');
+    setSource(imported, id);
+    exportLrc = usesCaptions ? captionsToLrc(imported) : source;
+    ui('download').hidden = false;
+    status.textContent = '';
+    showStage('practice', 'practice-heading');
+  } catch (error) {
+    if (version === importVersion) status.textContent = error.message;
+  }
+});
+
+async function requestJson(path, contentType, body, signal) {
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': contentType }, body, signal });
+  if (!response.headers.get('Content-Type')?.includes('application/json')) {
+    throw new Error('Restart the app server to enable transcription.');
+  }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? 'The server could not complete this request.');
+  return result;
+}
+
+function showDraft(lrc, source, reference = '', title = '', note = 'Check the words and timing before you practice.') {
+  draftSource = source;
+  ui('draft').value = lrc;
+  ui('reference').value = reference;
+  const { artist, track } = suggestSongSearch(title);
+  ui('reference-track').value = track;
+  ui('reference-artist').value = artist;
+  ui('lookup-status').textContent = '';
+  ui('lookup-results').replaceChildren();
+  ui('lookup-results').hidden = true;
+  ui('search-lyrics').disabled = false;
+  ui('draft-note').textContent = note;
+  ui('reference-tools').open = false;
+  ui('save-review').hidden = !source.videoId;
+  ui('save-review').disabled = false;
+  ui('review-status').textContent = '';
+  clearComparison();
+}
+
+ui('media-file').addEventListener('change', () => {
+  ui('media-status').textContent = '';
+});
+
+ui('media-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = ui('media-file');
+  const file = input.files[0];
+  const status = ui('media-status');
+  if (!file || !file.size || file.size > 50 * 1024 * 1024) {
+    status.textContent = 'Choose a nonempty file up to 50 MB.';
+    return;
+  }
+  const version = cancelImport();
+  input.disabled = ui('transcribe').disabled = true;
+  status.textContent = 'Transcribing locally. This may take a few minutes…';
+  try {
+    const result = await requestJson('/api/transcribe', 'application/octet-stream', file);
+    if (version !== importVersion) return;
+    showDraft(captionsToLrc(phraseCues(result.cues)), { file });
+    showStage('review', 'review-heading');
+  } catch (error) {
+    if (version === importVersion) status.textContent = error.message;
+  } finally {
+    if (version !== importVersion || ui('start').hidden) status.textContent = '';
+    input.disabled = ui('transcribe').disabled = false;
+  }
+});
+
+function loadDraftIntoPractice(draft, source) {
+  const imported = parseLrc(draft);
+  if (!imported.length) {
+    ui('review-status').textContent = 'The draft has no playable timestamped lines.';
+    return false;
+  }
+  setSource(imported, source.videoId ?? null, source.file ?? null);
+  if (source.title) ui('practice-heading').textContent = source.title;
+  ui('timing-note').hidden = !source.timingApproximate;
+  ui('timing-info').hidden = !source.timingApproximate;
+  exportLrc = draft;
+  ui('download').hidden = false;
+  ui('edit-draft').hidden = false;
+  return true;
+}
+
+ui('practice-draft').addEventListener('click', () => {
+  if (!draftSource || !loadDraftIntoPractice(ui('draft').value, draftSource)) return;
+  ++importVersion;
+  ui('review-status').textContent = '';
+  showStage('practice', 'practice-heading');
+});
+
+function clearComparison() {
+  ui('full-reference-preview').hidden = true;
+  ui('full-reference-lrc').value = '';
+  ui('comparison-status').textContent = '';
+  ui('suggestions').replaceChildren();
+  ui('suggestions').hidden = true;
+  ui('manual-differences').replaceChildren();
+  ui('manual-review').hidden = true;
+}
+
+function compareDraft() {
+  clearComparison();
+  const list = ui('suggestions');
+  const status = ui('comparison-status');
+  const draft = ui('draft').value;
+  try {
+    const { suggestions, unmatched, manual, similarity } = compareReference(draft, ui('reference').value);
+    status.textContent = !suggestions.length && !unmatched
+      ? 'The words match the reference.'
+      : `${Math.round(similarity * 100)}% of words match in order. ${suggestions.length} suggested changes, ${manual.length} sections for manual review.`
+        + (similarity < 0.55 ? ' Check that the reference covers the same recording.' : '');
+    ui('manual-review').hidden = !manual.length;
+    for (const difference of manual) {
+      const row = document.createElement('li');
+      row.textContent = `Near LRC line ${difference.row ?? '?'} — Draft: ${difference.from || '(no matching text)'} · Reference: ${difference.to || '(no matching text)'}`;
+      ui('manual-differences').append(row);
+    }
+    list.hidden = !suggestions.length;
+    for (const suggestion of suggestions) {
+      const row = document.createElement('li');
+      row.append(`Line ${suggestion.row}: “${suggestion.from}” to “${suggestion.to}”`);
+      const apply = document.createElement('button');
+      apply.type = 'button';
+      apply.className = 'secondary';
+      apply.textContent = 'Apply';
+      apply.setAttribute('aria-label', `Replace ${suggestion.from} with ${suggestion.to} on line ${suggestion.row}`);
+      apply.addEventListener('click', () => {
+        if (ui('draft').value !== draft) return compareDraft();
+        ui('draft').value = applyReferenceSuggestion(draft, suggestion);
+        compareDraft();
+        ui('compare-reference').focus();
+      });
+      row.append(apply);
+      list.append(row);
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+ui('compare-reference').addEventListener('click', compareDraft);
+ui('draft').addEventListener('input', clearComparison);
+ui('reference').addEventListener('input', clearComparison);
+
+ui('preview-full-reference').addEventListener('click', () => {
+  ui('full-reference-preview').hidden = true;
+  try {
+    const result = buildFullReferenceDraft(ui('draft').value, ui('reference').value);
+    ui('full-reference-lrc').value = result.draft;
+    ui('full-reference-status').textContent = `${result.inferredLines} lines have estimated text placement. Review them against the audio.`
+      + (result.similarity < 0.55 ? ' Few words match. Check that this is the same recording.' : '');
+    ui('full-reference-preview').hidden = false;
+    ui('full-reference-lrc').focus();
+  } catch (error) {
+    ui('comparison-status').textContent = error.message;
+  }
+});
+
+ui('apply-full-reference').addEventListener('click', () => {
+  if (ui('full-reference-preview').hidden) return;
+  ui('draft').value = ui('full-reference-lrc').value;
+  clearComparison();
+  ui('review-status').textContent = 'Full reference applied. Check the timing before saving or using it.';
+  ui('draft').focus();
+});
+
+ui('reference-search').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const source = draftSource;
+  if (!source) return;
+  const track = ui('reference-track').value.trim();
+  const artist = ui('reference-artist').value.trim();
+  const status = ui('lookup-status');
+  const results = ui('lookup-results');
+  const button = ui('search-lyrics');
+  if (!track) {
+    status.textContent = 'Enter the song title.';
+    return;
+  }
+  button.disabled = true;
+  results.replaceChildren();
+  results.hidden = true;
+  status.textContent = 'Searching LRCLIB…';
+  try {
+    const response = await fetch(referenceSearchUrl(track, artist), {
+      credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error('Lyrics lookup is unavailable. Retry later or paste the text.');
+    const records = availableReferences(await response.json());
+    if (source !== draftSource) return;
+    results.hidden = !records.length;
+    status.textContent = records.length ? 'Choose the lyrics for this recording.' : 'No lyrics found. Check the title and artist or paste the text.';
+    for (const record of records) {
+      const row = document.createElement('li');
+      const select = document.createElement('button');
+      select.type = 'button';
+      select.className = 'secondary';
+      const album = record.albumName ? ` · ${record.albumName}` : '';
+      select.textContent = `${record.artistName} — ${record.trackName}${album}`;
+      select.addEventListener('click', () => {
+        if (source !== draftSource) return;
+        ui('reference').value = record.plainLyrics;
+        compareDraft();
+        ui('compare-reference').focus();
+      });
+      row.append(select);
+      results.append(row);
+    }
+  } catch {
+    if (source === draftSource) status.textContent = 'Lyrics lookup is unavailable. Retry later or paste the text.';
+  } finally {
+    if (source === draftSource) button.disabled = false;
+  }
+});
+
+ui('save-review').addEventListener('click', async () => {
+  const source = draftSource;
+  const lrc = ui('draft').value;
+  if (!source?.videoId) return;
+  if (!parseLrc(lrc).length) {
+    ui('review-status').textContent = 'The draft has no playable timestamped lines.';
+    return;
+  }
+  const button = ui('save-review');
+  button.disabled = true;
+  try {
+    const body = JSON.stringify({ videoId: source.videoId, lrc, reference: ui('reference').value });
+    await requestJson('/api/save-lyrics', 'application/json', body);
+    if (source === draftSource) ui('review-status').textContent = 'Saved to your local lyrics library.';
+  } catch (error) {
+    if (source === draftSource) ui('review-status').textContent = error.message;
+  } finally {
+    if (source === draftSource) button.disabled = false;
+  }
+});
+
+function downloadLrc(content, filename) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${filename}.lrc`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+ui('download').addEventListener('click', () => {
+  if (exportLrc) downloadLrc(exportLrc, songId ?? 'lyrics');
+});
+
+ui('download-draft').addEventListener('click', () => {
+  const draft = ui('draft').value;
+  if (parseLrc(draft).length) downloadLrc(draft, draftSource?.videoId ?? 'lyrics');
+  else ui('review-status').textContent = 'The draft has no playable timestamped lines.';
+});
+
+ui('demo').addEventListener('click', () => {
+  cancelImport();
+  setSource(demo, null);
+  showStage('practice', 'practice-heading');
+});
+
+function returnToStart() {
+  cancelImport();
+  draftSource = undefined;
+  setSource(demo, null);
+  ui('import-status').textContent = '';
+  ui('media-status').textContent = '';
+  showStage('start', 'url');
+}
+
+ui('review-back').addEventListener('click', returnToStart);
+ui('practice-back').addEventListener('click', returnToStart);
+ui('edit-draft').addEventListener('click', () => {
+  stopPlayback();
+  renderLine();
+  showStage('review', 'review-heading');
+});
+
+setSource(demo, null);
+showStage('start');
+ui('transcribe-link').disabled = ui('load-subtitles').disabled = false;
+ui('startup-status').hidden = true;

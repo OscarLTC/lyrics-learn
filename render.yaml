@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: lyrics-learn
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: LYRICS_HOST
+        value: "0.0.0.0"
+      - key: LYRICS_AUTO_DOWNLOAD_MODEL
+        value: "1"
+      # Render's free tier has 512 MB RAM; tiny.en fits better than base.en.
+      - key: LYRICS_WHISPER_MODEL
+        value: "tiny.en"

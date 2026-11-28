@@ -1,0 +1,94 @@
+"""Convert local audio into timed segments without network access."""
+
+import os
+import re
+from pathlib import Path
+
+
+DEFAULT_MODEL = os.environ.get("LYRICS_WHISPER_MODEL", "base.en")
+MODEL_PATH = Path(__file__).resolve().parent / "models" / DEFAULT_MODEL
+MAX_DURATION = 600
+_model = None
+
+
+class TranscriptionSetupError(Exception):
+    pass
+
+
+def _has_model_files(path):
+    return all((path / name).is_file() for name in ("model.bin", "config.json", "tokenizer.json"))
+
+
+def get_model():
+    global _model
+    if _model is None:
+        model_name = os.environ.get("LYRICS_WHISPER_MODEL", DEFAULT_MODEL)
+        model_path = MODEL_PATH if model_name == DEFAULT_MODEL else Path(__file__).resolve().parent / "models" / model_name
+        if not _has_model_files(model_path):
+            auto_download = os.environ.get("LYRICS_AUTO_DOWNLOAD_MODEL", "").strip().lower() in {"1", "true", "yes"}
+            if auto_download:
+                try:
+                    from faster_whisper.utils import download_model
+                    model_path.mkdir(parents=True, exist_ok=True)
+                    download_model(model_name, output_dir=str(model_path), use_auth_token=False)
+                except (ImportError, OSError, RuntimeError, ValueError) as error:
+                    raise TranscriptionSetupError("Could not download the local Whisper model.") from error
+        if not _has_model_files(model_path):
+            raise TranscriptionSetupError("Install the local Whisper model using the README instructions.")
+        try:
+            from faster_whisper import WhisperModel
+            _model = WhisperModel(str(model_path), device="cpu", compute_type="int8", local_files_only=True)
+        except (ImportError, OSError, RuntimeError, ValueError) as error:
+            raise TranscriptionSetupError("Could not load the local model. Check the README setup.") from error
+    return _model
+
+
+def segment_cues(segment):
+    text = " ".join(segment.text.split())
+    if segment.end <= segment.start or not text:
+        return []
+    original = {"start": segment.start, "end": segment.end, "text": text}
+    words = segment.words or []
+    def timed_words(items):
+        return [{"start": word.start, "end": word.end, "text": word.word.strip()}
+                for word in items if word.start is not None and word.end is not None
+                and word.end > word.start and word.word.strip()]
+
+    original["words"] = timed_words(words)
+    if len(words) < 11 or any(word.start is None or word.end is None for word in words):
+        return [original]
+
+    groups = []
+    start = 0
+    for index, word in enumerate(words[:-1]):
+        token = word.word.strip()
+        if (index - start >= 2 and len(words) - index > 3
+                and re.search(r"[.!?][\"'”’)]*$", token)
+                and not re.fullmatch(r"(?:[A-Za-z]|Mr|Mrs|Ms|Dr|St|vs)\.", token, re.I)
+                and words[index + 1].start >= word.end):
+            groups.append(words[start:index + 1])
+            start = index + 1
+    if not groups:
+        return [original]
+    groups.append(words[start:])
+    return [
+        {"start": segment.start if index == 0 else group[0].start,
+         "end": segment.end if index == len(groups) - 1 else group[-1].end,
+         "text": " ".join("".join(word.word for word in group).split()),
+         "words": timed_words(group)}
+        for index, group in enumerate(groups)
+    ]
+
+
+def transcribe_media(path):
+    model = get_model()
+    from faster_whisper.audio import decode_audio
+
+    audio = decode_audio(str(path), sampling_rate=16000)
+    if len(audio) > MAX_DURATION * 16000:
+        raise ValueError("Use an audio or video clip of at most 10 minutes.")
+    segments, _ = model.transcribe(audio, language="en", beam_size=3, condition_on_previous_text=False,
+                                   word_timestamps=True)
+    return [
+        cue for segment in segments for cue in segment_cues(segment)
+    ]

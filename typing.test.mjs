@@ -1,0 +1,333 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+class Element {
+  value = '';
+  textContent = '';
+  children = [];
+  listeners = new Map();
+  attributes = new Map();
+  style = new Map();
+  open = false;
+  classList = new Set();
+
+  constructor() {
+    this.classList.remove = this.classList.delete.bind(this.classList);
+    this.style.setProperty = this.style.set.bind(this.style);
+  }
+
+  addEventListener(type, listener) { this.listeners.set(type, listener); }
+  setAttribute(name, value) { this.attributes.set(name, value); }
+  removeAttribute(name) { this.attributes.delete(name); }
+  matches(selector) { return selector === ':popover-open' && this.open; }
+  hidePopover() { this.open = false; }
+  emit(type, event = {}) { return this.listeners.get(type)?.(event); }
+  append(...items) { this.children.push(...items); }
+  replaceChildren(...items) { this.children = items; }
+  focus() { this.focused = true; }
+}
+
+test('typing fills slots, stays on an incorrect line, and auto-advances only on a match', async (t) => {
+  const elements = new Map();
+  const get = (id) => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  let queuedAdvance;
+  t.mock.method(globalThis, 'setTimeout', (callback) => {
+    queuedAdvance = callback;
+    return 0;
+  });
+  const browserGlobal = { document: { getElementById: get, createElement: () => new Element() }, window: {} };
+  Object.assign(globalThis, browserGlobal);
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  get('level').value = 'hard';
+  await import('./app.mjs');
+  assert.equal(get('transcribe-link').disabled, false);
+  assert.equal(get('load-subtitles').disabled, false);
+  assert.equal(get('startup-status').hidden, true);
+  assert.equal(get('start').hidden, false);
+  assert.equal(get('review').hidden, true);
+  assert.equal(get('practice').hidden, true);
+  get('source-options').open = true;
+  get('demo').emit('click');
+  assert.equal(get('source-options').open, false);
+  assert.equal(get('practice').hidden, false);
+  assert.equal(get('start').hidden, true);
+
+  const answer = get('answer');
+  const prompt = get('prompt');
+  answer.value = 'Ta';
+  answer.emit('input');
+  assert.deepEqual(prompt.children[0].children.map((slot) => slot.textContent), ['T', 'a', '', '']);
+  answer.value = 'Tx';
+  answer.emit('input');
+  assert.equal(prompt.children[0].children[0].className, 'letter-slot is-match');
+  assert.equal(prompt.children[0].children[1].className, 'letter-slot is-mismatch');
+
+  answer.value = 'Take a breath and start agaiw';
+  answer.emit('input');
+  assert.match(get('feedback').textContent, /Not quite/);
+  assert.equal(queuedAdvance, undefined);
+  assert.equal(get('progress').textContent, 'Line 1 of 4');
+
+  answer.value = 'takeabreathandstartagain';
+  answer.emit('input', { isComposing: true });
+  assert.equal(queuedAdvance, undefined);
+  answer.emit('compositionend');
+  assert.equal(get('feedback').textContent, 'Correct!');
+  assert.equal(get('feedback').classList.has('sr-only'), true);
+  assert.equal(prompt.classList.has('is-correct'), true);
+  queuedAdvance();
+  assert.equal(get('progress').textContent, 'Line 2 of 4');
+  assert.equal(get('feedback').classList.has('sr-only'), false);
+  assert.equal(get('level').value, 'hard');
+  assert.equal(answer.value, '');
+  assert.equal(answer.focused, true);
+
+  const calls = [];
+  let position = 0;
+  let boundaryTick;
+  let events;
+  t.mock.method(globalThis, 'setInterval', (callback) => {
+    boundaryTick = callback;
+    return 0;
+  });
+  globalThis.location = { origin: 'http://127.0.0.1:8000' };
+  t.after(() => { delete globalThis.location; });
+  window.YT = { Player: class {
+    constructor(_, config) { events = config.events; }
+    getCurrentTime() { return position; }
+    seekTo(time) { calls.push(['seek', time]); position = time; }
+    playVideo() { calls.push(['play']); }
+    pauseVideo() { calls.push(['pause']); }
+    destroy() {}
+  } };
+  get('url').value = 'https://www.youtube.com/watch?v=abcdefghijk';
+  get('file').files = [];
+  get('lyrics').value = '[00:05.00] First line\n[00:07.00] Second line\n[00:09.00] Third line\n[00:11.00]';
+
+  await t.test('missing words waits for active playback and pauses on an unfinished cue', async () => {
+    await get('song-form').emit('submit', { preventDefault() {}, submitter: { value: 'subtitles' } });
+    events.onReady();
+
+    get('listen').emit('click');
+    assert.deepEqual(calls, [['seek', 5], ['play']]);
+    position = 6;
+    boundaryTick();
+    const previousTimer = queuedAdvance;
+    answer.value = 'First line';
+    answer.emit('input');
+    assert.equal(queuedAdvance, previousTimer);
+    assert.equal(get('progress').textContent, 'Line 1 of 3');
+    assert.equal(get('feedback').textContent, 'Correct!');
+    position = 7.05;
+    boundaryTick();
+    assert.equal(get('progress').textContent, 'Line 2 of 3');
+    assert.deepEqual(calls, [['seek', 5], ['play'], ['play']]);
+    position = 9.05;
+    boundaryTick();
+    assert.deepEqual(calls.at(-1), ['pause']);
+
+    answer.value = 'Second line';
+    answer.emit('input');
+    queuedAdvance();
+    assert.equal(get('progress').textContent, 'Line 3 of 3');
+    assert.deepEqual(calls.slice(-2), [['pause'], ['play']]);
+
+    get('listen').emit('click');
+    assert.deepEqual(calls.slice(-2), [['seek', 9], ['play']]);
+  });
+
+  await t.test('song typing waits for the cue boundary after a correct early answer without seeking', () => {
+    get('mode').value = 'typing';
+    get('mode').emit('change');
+    assert.equal(get('difficulty-field').hidden, true);
+    assert.equal(get('reveal').hidden, true);
+    assert.equal(get('next').hidden, true);
+    assert.equal(prompt.children.map(part => part.textContent ?? part).join(''), 'First line');
+    assert.equal(prompt.children[0].attributes.get('data-cursor'), 'before');
+    get('listen').emit('click');
+    answer.value = 'Fx';
+    answer.emit('input');
+    assert.equal(prompt.children[0].className, 'typing-letter is-match');
+    assert.equal(prompt.children[1].className, 'typing-letter is-mismatch');
+    assert.equal(prompt.children[1].textContent, 'i');
+    assert.equal(prompt.children[0].attributes.has('data-cursor'), false);
+    assert.equal(prompt.children[2].attributes.get('data-cursor'), 'before');
+    position = 6;
+    boundaryTick();
+    const priorCallCount = calls.length;
+    answer.value = 'firstline';
+    answer.emit('input');
+    assert.equal(get('progress').textContent, 'Line 1 of 3');
+    assert.equal(get('feedback').textContent, 'Correct!');
+    assert.equal(answer.readOnly, true);
+    assert.equal(calls.length, priorCallCount);
+    position = 7.05;
+    boundaryTick();
+    assert.equal(get('progress').textContent, 'Line 2 of 3');
+    assert.deepEqual(calls.slice(priorCallCount), [['play']]);
+    position = 9.05;
+    boundaryTick();
+    assert.deepEqual(calls.at(-1), ['pause']);
+    answer.value = 'Second line';
+    answer.emit('input');
+    queuedAdvance();
+    assert.equal(get('progress').textContent, 'Line 3 of 3');
+    assert.deepEqual(calls.slice(-2), [['pause'], ['play']]);
+    assert.equal(get('next').hidden, true);
+
+    get('mode').value = 'missing';
+    get('mode').emit('change');
+    get('practice-back').emit('click');
+    assert.equal(get('start').hidden, false);
+    assert.equal(get('practice').hidden, true);
+  });
+
+  await t.test('song jobs expose server progress, bypass review on confidence, and handle errors', async () => {
+    let result = { cues: [{ start: 5, end: 7, text: 'First line' }], needsReference: true };
+    let responseStage;
+    let jobError;
+    t.mock.method(globalThis, 'fetch', async (path, options) => {
+      if (path === '/api/jobs') {
+        assert.deepEqual(JSON.parse(options.body), { videoId: 'abcdefghijk' });
+        return Response.json({ jobId: 'first-job' }, { status: 202 });
+      }
+      assert.equal(path, '/api/jobs/first-job');
+      if (responseStage) {
+        const stageUpdate = responseStage;
+        responseStage = undefined;
+        return Response.json({ status: 'running', ...stageUpdate });
+      }
+      if (jobError) return Response.json({ status: 'error', error: jobError });
+      return Response.json({ status: 'done', stage: 'correct', progress: 100, result });
+    });
+    const submit = () => get('song-form').emit('submit', { preventDefault() {} });
+    responseStage = { stage: 'transcribe', progress: 20 };
+    const submission = submit();
+    await new Promise(setImmediate);
+    assert.equal(get('import-progress').hidden, false);
+    assert.equal(get('import-stage').textContent, 'Transcribing the audio…');
+    assert.equal(get('import-meter').value, 20);
+    assert.equal(get('import-percent').textContent, '20% estimated');
+    responseStage = { stage: 'correct', progress: 85 };
+    queuedAdvance();
+    await new Promise(setImmediate);
+    assert.equal(get('import-meter').value, 85);
+    assert.equal(get('import-percent').textContent, '85% estimated');
+    queuedAdvance();
+    await submission;
+    assert.equal(get('import-progress').hidden, true);
+    assert.equal(get('import-meter').value, 100);
+    assert.equal(get('review').hidden, false);
+    assert.equal(get('practice').hidden, true);
+    get('draft').value = '[00:05.00] First line';
+    get('practice-draft').emit('click');
+    assert.equal(get('review').hidden, true);
+    assert.equal(get('practice').hidden, false);
+    get('practice-options').open = true;
+    get('edit-draft').emit('click');
+    assert.equal(get('practice-options').open, false);
+    assert.equal(get('review').hidden, false);
+    get('review-back').emit('click');
+
+    result = { cues: [{ start: 5, end: 7, text: 'Corrected line' }], needsReference: false, timingApproximate: true };
+    await submit();
+    assert.equal(get('review').hidden, true);
+    assert.equal(get('practice').hidden, false);
+    assert.equal(get('draft').value, '[00:05.000] Corrected line\n[00:07.000]');
+    assert.equal(get('timing-info').hidden, false);
+    assert.equal(get('timing-note').hidden, false);
+    get('practice-back').emit('click');
+
+    result = { reviewedLrc: '[00:05.00] Reviewed line\n[00:07.00]' };
+    await submit();
+    assert.equal(get('review').hidden, true);
+    assert.equal(get('practice').hidden, false);
+    assert.equal(get('timing-info').hidden, true);
+    assert.equal(get('edit-draft').hidden, false);
+    events.onReady();
+    get('listen').emit('click');
+    position = 5.5;
+    boundaryTick();
+    assert.equal(prompt.children[0].classList.has('is-playing'), false);
+    get('reveal').emit('click');
+    assert.equal(prompt.children.map(part => part.textContent ?? part).join(''), 'Reviewed line');
+    assert.equal(get('feedback').textContent, 'Answer: Reviewed line');
+    assert.equal(get('next').focused, true);
+
+    get('practice-back').emit('click');
+    jobError = 'Could not download audio.';
+    await submit();
+    assert.equal(get('import-status').textContent, jobError);
+    assert.equal(get('import-progress').hidden, true);
+    assert.equal(get('transcribe-link').disabled, false);
+
+    jobError = undefined;
+    responseStage = { stage: 'download', progress: 0 };
+    const pending = submit();
+    await new Promise(setImmediate);
+    assert.equal(get('import-stage').textContent, 'Downloading the audio…');
+    assert.equal(get('import-meter').value, 0);
+    get('demo').emit('click');
+    await pending;
+    assert.equal(get('practice-heading').textContent, 'Spoken demo');
+    assert.equal(get('import-progress').hidden, true);
+    assert.equal(get('import-status').textContent, '');
+    assert.equal(get('review').hidden, true);
+  });
+
+  await t.test('progress eases only to confirmed targets and cancellation stops completion', async () => {
+    let now = 0;
+    let sequence = 0;
+    let frame;
+    window.setTimeout = (callback) => {
+      frame = { callback, id: ++sequence };
+      return sequence;
+    };
+    window.clearTimeout = (id) => {
+      if (frame?.id === id) frame = undefined;
+    };
+    t.mock.method(performance, 'now', () => now);
+    const tick = (elapsed) => {
+      now += elapsed;
+      const current = frame;
+      frame = undefined;
+      current.callback();
+    };
+
+    get('practice-back').emit('click');
+    let done = false;
+    t.mock.method(globalThis, 'fetch', async (path) => path === '/api/jobs'
+      ? Response.json({ jobId: 'animated-job' }, { status: 202 })
+      : Response.json(done
+        ? { status: 'done', progress: 100, result: { reviewedLrc: '[00:05.00] Old line' } }
+        : { status: 'running', stage: 'transcribe', progress: 20 }));
+    const request = get('song-form').emit('submit', { preventDefault() {} });
+    await new Promise(setImmediate);
+    assert.equal(get('import-meter').value, 0);
+    tick(500);
+    assert.ok(get('import-meter').value > 0 && get('import-meter').value < 20);
+    tick(1000);
+    assert.equal(get('import-meter').value, 20);
+    assert.equal(frame, undefined);
+
+    done = true;
+    queuedAdvance();
+    await new Promise(setImmediate);
+    tick(500);
+    assert.equal(get('import-meter').value, 100);
+    assert.equal(get('import-progress').hidden, false);
+    get('demo').emit('click');
+    await request;
+    assert.equal(frame, undefined);
+    assert.equal(get('import-progress').hidden, true);
+    assert.equal(get('practice-heading').textContent, 'Spoken demo');
+    delete window.setTimeout;
+    delete window.clearTimeout;
+  });
+});
