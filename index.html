@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f59e0b">
-  <title>Lyrics Learn</title>
-  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="icon" href="./favicon-32x32.png" sizes="32x32" type="image/png">
-  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <title>Lyric Lane</title>
+  <link rel="icon" href="./favicon.ico?v=ll-1" sizes="16x16 32x32 48x48" type="image/x-icon">
+  <link rel="icon" href="./favicon-32x32.png?v=ll-1" sizes="32x32" type="image/png">
+  <link rel="icon" href="./favicon.svg?v=ll-1" sizes="any" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=ll-1">
   <link rel="manifest" href="./site.webmanifest">
   <script src="./theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,8 +20,8 @@
 <body>
   <header class="site-header">
     <span class="wordmark">
-      <img class="brand-mark" src="./logo.svg" alt="" width="32" height="32">
-      <span>Lyrics Learn</span>
+      <img class="brand-mark" src="./logo.svg?v=ll-1" alt="" width="36" height="36">
+      <span>Lyric Lane</span>
     </span>
     <button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode">
       <svg class="moon-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/></svg>
@@ -188,13 +189,27 @@
         <button id="next" class="icon-button" type="button" aria-label="Next line" title="Next line" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
         </button>
-        <button id="restart" class="icon-button" type="button" aria-label="Practice again" title="Practice again" hidden>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.6 6.4M3 6v6h6"/></svg>
-        </button>
       </div>
 
     </section>
 
+    <section id="completion" class="completion" aria-labelledby="completion-heading" hidden>
+      <div class="completion-message">
+        <svg class="completion-check" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="28"/>
+          <path d="m19 32 9 9 18-19"/>
+        </svg>
+        <h1 id="completion-heading" tabindex="-1">Congratulations!</h1>
+        <p class="muted">One song closer to confident English.</p>
+        <p id="completion-score" class="completion-score"></p>
+      </div>
+      <div class="completion-action-space">
+        <div id="completion-actions" class="completion-actions" hidden>
+          <button id="restart" class="secondary" type="button">Try again</button>
+          <button id="choose-song" type="button">Choose another song</button>
+        </div>
+      </div>
+    </section>
   </main>
 </body>
 </html>

@@ -142,6 +142,37 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     assert.deepEqual(calls.slice(-2), [['seek', 9], ['play']]);
   });
 
+  await t.test('missing words preserves instrumental gaps and resumes immediately after correction', async () => {
+    get('lyrics').value = '[00:05.00] First line\n[00:07.00]\n[00:10.00] Second line\n[00:12.00]';
+    await get('song-form').emit('submit', { preventDefault() {}, submitter: { value: 'subtitles' } });
+    events.onReady();
+    get('listen').emit('click');
+    const start = calls.length;
+    position = 6;
+    boundaryTick();
+    answer.value = 'First line';
+    answer.emit('input');
+    assert.equal(get('progress').textContent, 'Line 1 of 2');
+    position = 7.05;
+    boundaryTick();
+    assert.equal(get('progress').textContent, 'Line 2 of 2');
+    assert.deepEqual(calls.slice(start), [['play']]);
+    assert.equal(position, 7.05);
+    position = 12.05;
+    boundaryTick();
+    assert.deepEqual(calls.at(-1), ['pause']);
+    answer.value = 'Second linx';
+    answer.emit('input');
+    assert.equal(get('progress').textContent, 'Line 2 of 2');
+    answer.value = 'Second line';
+    answer.emit('input');
+    assert.equal(get('completion').hidden, false);
+
+    get('lyrics').value = '[00:05.00] First line\n[00:07.00] Second line\n[00:09.00] Third line\n[00:11.00]';
+    await get('song-form').emit('submit', { preventDefault() {}, submitter: { value: 'subtitles' } });
+    events.onReady();
+  });
+
   await t.test('song typing waits for the cue boundary after a correct early answer without seeking', () => {
     get('mode').value = 'typing';
     get('mode').emit('change');
@@ -279,6 +310,45 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     assert.equal(get('import-progress').hidden, true);
     assert.equal(get('import-status').textContent, '');
     assert.equal(get('review').hidden, true);
+  });
+
+  await t.test('completion hides practice, reveals actions, and supports replay or a new song', () => {
+    const finishDemo = () => {
+      get('demo').emit('click');
+      for (let line = 0; line < 4; line += 1) {
+        get('reveal').emit('click');
+        get('next').emit('click');
+      }
+    };
+    finishDemo();
+    assert.equal(get('practice').hidden, true);
+    assert.equal(get('completion').hidden, false);
+    assert.equal(get('completion-heading').focused, true);
+    assert.equal(get('completion-score').textContent, '0 of 4 lines correct');
+    assert.equal(get('completion-actions').hidden, true);
+    queuedAdvance();
+    assert.equal(get('completion-actions').hidden, false);
+    get('restart').emit('click');
+    assert.equal(get('completion').hidden, true);
+    assert.equal(get('practice').hidden, false);
+    assert.equal(get('progress').textContent, 'Line 1 of 4');
+    assert.equal(answer.value, '');
+    assert.equal(answer.focused, true);
+
+    finishDemo();
+    const staleReveal = queuedAdvance;
+    get('choose-song').emit('click');
+    assert.equal(get('start').hidden, false);
+    assert.equal(get('completion').hidden, true);
+    assert.equal(get('url').focused, true);
+    staleReveal();
+    assert.equal(get('completion-actions').hidden, true);
+
+    window.matchMedia = () => ({ matches: true });
+    finishDemo();
+    assert.equal(get('completion-actions').hidden, false);
+    delete window.matchMedia;
+    get('choose-song').emit('click');
   });
 
   await t.test('progress eases only to confirmed targets and cancellation stops completion', async () => {

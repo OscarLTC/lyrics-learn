@@ -52,6 +52,7 @@ ASSETS = {
     "/theme.js",
     "/logo.svg",
     "/favicon.svg",
+    "/favicon.ico",
     "/favicon-32x32.png",
     "/apple-touch-icon.png",
     "/icon-192.png",
@@ -158,6 +159,7 @@ class Handler(SimpleHTTPRequestHandler):
         ".js": "text/javascript",
         ".mjs": "text/javascript",
         ".svg": "image/svg+xml",
+        ".ico": "image/x-icon",
         ".png": "image/png",
         ".webmanifest": "application/manifest+json",
     }
