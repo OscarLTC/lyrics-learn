@@ -8,3 +8,6 @@ data/
 !.env.example
 *.log
 *.sqlite3*
+.atl/
+backups/
+dist/

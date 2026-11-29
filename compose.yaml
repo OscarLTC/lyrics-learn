@@ -23,5 +23,10 @@ services:
     mem_limit: 2g
     pids_limit: 128
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 volumes:
   lyrics-data:
