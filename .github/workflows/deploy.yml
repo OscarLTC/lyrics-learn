@@ -1,9 +1,6 @@
 name: Deploy
 
 on:
-  push:
-    branches: [main, master]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +23,7 @@ jobs:
 
   publish-ghcr:
     needs: verify
+    if: ${{ vars.PUBLISH_GHCR == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +79,7 @@ jobs:
           text = readme.read_text(encoding="utf-8")
           header = (
               "---\n"
-              "title: Lyrics Learn\n"
+              "title: Lyric Lane\n"
               "emoji: 🎵\n"
               "colorFrom: yellow\n"
               "colorTo: gray\n"

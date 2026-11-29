@@ -2,6 +2,37 @@
 
 ## Status and scope
 
+### Current release preparation (2026-11-29)
+
+- Deployment workflow is manual-only (`workflow_dispatch`). Publishing to GHCR
+  additionally requires repository variable `PUBLISH_GHCR=true`; no push deploys
+  automatically. Keep optional hosting variables unset unless deliberately used.
+- `.env.example` supplies the public-origin placeholder. Replace it with the exact
+  HTTPS domain, without a trailing slash. Never deploy the placeholder unchanged.
+- `deploy/nginx.conf.example` supplies a host-level proxy configuration with
+  authentication, upload limits, connection limits and rate limits. It is an HTTP
+  bootstrap template, not a finished TLS configuration. Create the password file,
+  replace the hostname, validate Nginx, and provision HTTPS before using credentials.
+- Container logs rotate at 10 MB with three files. `.atl/`, backups and distribution
+  artifacts are excluded from the Git/build context.
+- First target is a restricted beta on one VM, conditional on capacity and explicit
+  owner authorization. No remote provisioning, publication or transfer is implied.
+- Python dependencies are constrained by `requirements.lock`, resolved from the
+  tested Linux image. The 2026-11-29 pip-audit check reported no known vulnerabilities
+  in those packages; this is not an OS-image security audit or a safety guarantee.
+  ARM build/inference verification, TLS, actual media processing and backup/restore
+  remain release gates, not completed checks.
+
+**Hosting correction:** The free-tier table below is historical, not a current
+quote. Official documentation checked on 2026-11-28 says creating a Hugging Face
+Docker Space requires a paid plan (personal PRO: USD 9/month), despite CPU Basic
+having no hourly charge. Oracle's current Always Free documentation states A1
+quotas equivalent to 2 OCPU / 12 GB, not the older 4 / 24 figures. Confirm eligibility,
+capacity and total account usage in the provider console before provisioning.
+Sources: https://huggingface.co/docs/hub/spaces-overview,
+https://huggingface.co/pricing,
+https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm.
+
 This repository contains a local-first application and a **single-instance deployment baseline**, not a claim of production readiness. No repository has been published and no remote host has been accessed. Hosting, DNS, certificates, credentials and deployment require separate authorization. Unit tests do not validate live YouTube downloads, model quality, or resource exhaustion.
 
 The built-in Python HTTP server is not an Internet-facing production server. Keep its port private behind a production reverse proxy. The SQLite library is shared by everyone using the instance: there are no per-user accounts, ownership boundaries or tenant isolation. Restrict access to a trusted group; do not offer this configuration as an anonymous public service.
@@ -59,13 +90,13 @@ Only process media and lyrics you are entitled to download, transcribe, store an
 Two workflows are included under `.github/workflows/`:
 
 1. **`.github/workflows/test.yml`** — runs on every push and pull request: executes `python -B -m unittest discover -v`, `node --test`, validates `compose.yaml`, builds the Docker image, and checks `GET /healthz`.
-2. **`.github/workflows/deploy.yml`** — runs on pushes to `main`/`master`, `v*` tags, or manual dispatch:
+2. **`.github/workflows/deploy.yml`** — runs only on manual dispatch:
    - **`verify`**: re-runs the Python and Node test suites.
    - **`publish-ghcr`**: builds the Docker image and pushes it to GitHub Container Registry (`ghcr.io/<owner>/lyrics-learn`) using the built-in `GITHUB_TOKEN`. Set repository variable `INSTALL_WHISPER_MODEL=1` if you want the Whisper model baked into the GHCR image.
    - **`deploy-huggingface`** *(optional)*: runs when repository variable `HF_SPACE_ID` (e.g. `username/lyrics-learn`) and secret `HF_TOKEN` are set. Automatically injects the Hugging Face Spaces Docker frontmatter and `LYRICS_AUTO_DOWNLOAD_MODEL=1` and pushes to the Space's Git repository.
    - **`deploy-render`** *(optional)*: runs when repository variable `RENDER_DEPLOY_ENABLED=true` and secret `RENDER_DEPLOY_HOOK_URL` are set.
 
-## Free GitHub-connected hosting options
+## Historical hosting comparison — revalidate before use
 
 Because local transcription uses `faster-whisper` (`base.en` ≈ 141 MB on disk, ~500–900 MB peak RAM during transcription) plus `yt-dlp` and Node.js, free PaaS memory limits matter:
 

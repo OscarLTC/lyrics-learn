@@ -9,3 +9,6 @@ data
 .env.*
 *.sqlite3*
 *.log
+.atl
+backups
+dist

@@ -5,8 +5,8 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/home/app \
     LYRICS_HOST=0.0.0.0 LYRICS_PORT=8000
 WORKDIR /app
 RUN groupadd --gid 1000 app && useradd --uid 1000 --gid app --create-home app
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.txt -c requirements.lock
 ARG INSTALL_WHISPER_MODEL=0
 ARG WHISPER_MODEL=base.en
 RUN mkdir -p /app/data /app/models && \
