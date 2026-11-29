@@ -26,6 +26,7 @@ class CaptionsTest(unittest.TestCase):
                     ("/captions.mjs", "text/javascript", 200),
                     ("/logo.svg", "image/svg+xml", 200),
                     ("/favicon.svg", "image/svg+xml", 200),
+                    ("/favicon.ico?v=ll-1", "image/x-icon", 200),
                     ("/favicon-32x32.png", "image/png", 200),
                     ("/apple-touch-icon.png", "image/png", 200),
                     ("/icon-192.png", "image/png", 200),

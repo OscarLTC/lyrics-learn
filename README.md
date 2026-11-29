@@ -1,4 +1,4 @@
-# <img src="logo.svg" alt="" width="28" height="28"> Lyrics Learn
+# <img src="logo.svg" alt="" width="28" height="28"> Lyric Lane
 
 A browser-based English dictation game with a spoken demo, local media transcription, and YouTube practice.
 
@@ -49,6 +49,19 @@ Type the missing letters in order. Spaces, punctuation, and capitalization do no
 In both practice modes, an early correct answer keeps the current line playing and advances naturally when the cue ends, without skipping the remaining audio. If the answer is not yet correct at that point, playback pauses until you get it right. Adjacent lines reuse the current position. **Play line** replays from the selected line's start.
 
 ## Tests
+
+Run `node --test` and `python -B -m unittest` for the automated suites.
+For the missing-letter layout regression, paste `scripts/check-slot-layout.js`
+into the browser console on the loaded app. It checks 60 typing/deletion states
+across narrow and wide layouts, including wrapped words, using real geometry.
+
+### Brand assets
+
+`logo.svg` is the master for the rounded, staggered LL monogram. The header
+inverts it in dark mode; app icons use a neutral light background. To regenerate
+the PNG, SVG favicon and multi-resolution ICO assets, install Pillow in your
+development environment and run `python scripts/generate_icons.py`.
+Restart the server after asset-route changes, then reload the browser.
 
 ```sh
 node --test

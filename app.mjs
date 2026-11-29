@@ -17,6 +17,7 @@ let correct = 0;
 let exercise;
 let answered = false;
 let advanceTimer;
+let completionTimer;
 let slotGroups = [];
 let typingLetters = [];
 let cursorSlot;
@@ -38,9 +39,11 @@ let cueInProgress = false;
 let advanceAtCueEnd = false;
 
 function showStage(stage, focusId) {
+  clearTimeout(completionTimer);
+  completionTimer = undefined;
   closeOptions('source-options');
   closeOptions('practice-options');
-  for (const id of ['start', 'review', 'practice']) ui(id).hidden = id !== stage;
+  for (const id of ['start', 'review', 'practice', 'completion']) ui(id).hidden = id !== stage;
   if (focusId) ui(focusId).focus();
 }
 
@@ -84,7 +87,6 @@ function renderLine() {
     ? 'Type the lyric to advance. Spaces, punctuation, and capitalization are optional.'
     : 'Spaces, punctuation, and capitalization are optional.';
   ui('answer-form').hidden = finished;
-  ui('restart').hidden = !finished;
   ui('listen').hidden = finished;
   ui('reveal').hidden = finished || typing;
   ui('next').hidden = true;
@@ -94,7 +96,19 @@ function renderLine() {
     ? `Practice complete · ${correct}/${lines.length} lines correct`
     : `Line ${index + 1} of ${lines.length}`;
   updateListen();
-  if (finished) return;
+  if (finished) {
+    stopPlayback();
+    ui('completion-score').textContent = `${correct} of ${lines.length} lines correct`;
+    ui('completion-actions').hidden = true;
+    showStage('completion', 'completion-heading');
+    const revealActions = () => {
+      completionTimer = undefined;
+      if (!ui('completion').hidden) ui('completion-actions').hidden = false;
+    };
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) revealActions();
+    else completionTimer = setTimeout(revealActions, 700);
+    return;
+  }
   if (typing) {
     exercise = { expected: lines[index].text };
     renderTyping(exercise.expected);
@@ -311,9 +325,9 @@ function finishCue() {
 }
 
 function canResume(position, line, previous) {
-  if (!previous || !Number.isFinite(position) || position >= (line.end ?? Infinity)) return false;
-  const adjacent = Math.abs((previous.end ?? previous.start) - line.start) <= 0.35;
-  return position >= line.start - 0.15 || (adjacent && position >= previous.start - 0.15);
+  // Automatic progression preserves the media timeline, including instrumental gaps.
+  // Only an explicit replay should seek to the beginning of a line.
+  return Boolean(previous) && Number.isFinite(position) && position >= previous.start - 0.15;
 }
 
 function playLine(continueFromPrevious = false) {
@@ -413,6 +427,7 @@ function updateAnswer(event) {
   ui('feedback').classList.add('sr-only');
   ui('feedback').textContent = 'Correct!';
   if (cueInProgress) advanceAtCueEnd = true;
+  else if ((localPlayer || songId) && playedIndex === index) advanceLine();
   else advanceTimer = setTimeout(advanceLine, 550);
 }
 
@@ -437,13 +452,13 @@ function advanceLine() {
   renderLine();
   if (index === lines.length || (!songId && !localPlayer)) stopPlayback();
   else playLine(true);
-  (index === lines.length ? ui('restart') : ui('answer')).focus();
+  if (index < lines.length) ui('answer').focus();
 }
 ui('next').addEventListener('click', advanceLine);
 ui('restart').addEventListener('click', () => {
   index = correct = 0;
   renderLine();
-  ui('answer').focus();
+  showStage('practice', 'answer');
 });
 ui('level').addEventListener('change', () => {
   stopPlayback();
@@ -896,6 +911,7 @@ function returnToStart() {
 
 ui('review-back').addEventListener('click', returnToStart);
 ui('practice-back').addEventListener('click', returnToStart);
+ui('choose-song').addEventListener('click', returnToStart);
 ui('edit-draft').addEventListener('click', () => {
   stopPlayback();
   renderLine();
