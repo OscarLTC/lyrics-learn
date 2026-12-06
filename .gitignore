@@ -5,7 +5,6 @@ models/
 data/
 .env
 .env.*
-!.env.example
 *.log
 *.sqlite3*
 .atl/

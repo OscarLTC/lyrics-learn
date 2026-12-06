@@ -68,11 +68,6 @@ node --test
 python -B -m unittest
 ```
 
-## Deployment and repository handoff
-
-See [DEPLOYMENT.md](../DEPLOYMENT.md) for the non-root container, GitHub Actions CI/CD workflows (`.github/workflows/test.yml` and `.github/workflows/deploy.yml`), `render.yaml` Blueprint, free GitHub-connected hosting options (Hugging Face Spaces, Render, Koyeb, Oracle Cloud), persistent library backups, and security checklist. No remote publication or deployment has been executed automatically.
-
-
 ## Automatic YouTube preparation
 
 A bounded background job prepares the selected recording and reports its progress. The horizontal bar displays a stage-weighted estimate (0/20/75/85/100%), not a byte counter or remaining-time estimate; it smoothly approaches each confirmed server milestone and waits there until the next update. Completion reaches 100% before switching views; reduced-motion preferences skip the animation. When LRCLIB provides one sufficiently similar reference, the entire lyric replaces the transcript, including missing lines and repeated choruses. The first result containing usable lyrics is evaluated: more than half of the words in both texts must match in order, with at least six matching words and no explicit artist/version conflict. Later alternatives do not veto a matching first result. If that reference does not qualify, manual review is offered. Catalog timestamps are not adopted: line timing is estimated from recording-derived word anchors and interpolation, so missing passages may need timing adjustments. Older automatic caches are rebuilt from the original transcript; saved human reviews always take precedence. Jobs are in memory and are not durable across server restarts.

@@ -88,7 +88,6 @@ CI runs both suites on every push.
 ## 06 / Docs
 
 - [User guide](docs/GUIDE.md) covers practice modes, reference lyrics, LRC format and the automatic YouTube flow.
-- [Deployment runbook](DEPLOYMENT.md) covers the container, CI/CD, hosting options, backups and the security checklist.
 
 ---
 
