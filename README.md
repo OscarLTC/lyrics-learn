@@ -1,8 +1,60 @@
-# <img src="logo.svg" alt="" width="28" height="28"> Lyric Lane
+<p align="center">
+  <img src="logo.svg" alt="" width="56" height="56">
+</p>
 
-A browser-based English dictation game with a spoken demo, local media transcription, and YouTube practice.
+<h1 align="center">Lyric Lane</h1>
 
-## Run locally
+<p align="center"><strong>Hear it. Type it.</strong><br>
+Learn English through music: an interactive dictation game with timed lyrics, local speech-to-text and YouTube practice.</p>
+
+<p align="center">
+  <a href="https://github.com/OscarLTC/lyrics-learn/actions/workflows/test.yml"><img src="https://github.com/OscarLTC/lyrics-learn/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white" alt="Python 3.11">
+  <img src="https://img.shields.io/badge/Node.js-22-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 22">
+  <img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker ready">
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/lyric-lane-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="docs/lyric-lane-light.webp">
+  <img width="100%" src="docs/lyric-lane-light.webp" alt="Lyric Lane — desktop and mobile practice interface">
+</picture>
+
+## 01 / About
+
+Lyric Lane turns any song or spoken clip into a listening exercise. It plays one line at a time, hides some of the words, and you type the missing letters. Lyrics come from a local Whisper transcription, from subtitles, or from an LRC file, and you can review them before you start.
+
+## 02 / Features
+
+- **Dictation game.** Easy, Medium and Hard modes hide one word, about half the words, or every word. Scoring ignores spaces, punctuation and capitalization.
+- **Local transcription.** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) runs on the CPU, so your audio is not sent to another service.
+- **YouTube practice.** Paste a link and a background job fetches the audio, transcribes it and lines it up with reference lyrics from LRCLIB.
+- **Lyrics editor.** Review timestamped lines, compare them with reference lyrics, apply fixes and export LRC.
+- **Library.** A SQLite cache stores transcriptions by video, and the edits you save take priority over them.
+- **Interface.** Responsive layout, light and dark themes that follow your system, and support for reduced-motion preferences.
+
+## 03 / How it works
+
+```mermaid
+flowchart LR
+    A[Audio / video file] --> T
+    Y[YouTube link] -->|yt-dlp, audio only| T
+    T[faster-whisper<br>local CPU] --> R[Review & align]
+    L[LRCLIB reference] -.-> R
+    S[VTT / SRT / LRC] --> R
+    R --> D[(SQLite library)]
+    R --> G[Practice game]
+```
+
+| Layer | Stack |
+| --- | --- |
+| Frontend | Vanilla JavaScript (ES modules), HTML, CSS |
+| Backend | Python 3.11 standard-library HTTP server, background job pipeline |
+| Speech-to-text | faster-whisper (`base.en` locally, `tiny.en` on small hosts) |
+| Storage | SQLite |
+| Delivery | Docker (non-root, read-only filesystem), GitHub Actions |
+
+## 04 / Quick start
 
 ```sh
 py -3.11 -m pip install -r requirements.txt
@@ -10,73 +62,34 @@ py -3.11 -c "from faster_whisper.utils import download_model; download_model('ba
 py -3.11 server.py
 ```
 
-Run the commands from the project directory. The first two commands download the dependency and English model once. Transcription itself uses the local model on CPU, without sending media to another service. On systems without the Windows Python launcher, use Python 3.11 directly.
+Open **http://127.0.0.1:8000**. The spoken demo works even if no model is installed. To practice from YouTube links, also install `yt-dlp`:
 
-Open `http://127.0.0.1:8000`. Under **More sources → Use a local audio or video file**, choose a short MP3 or MP4 and click **Transcribe file**. Review the LRC draft, select **Start practice**, then play a line or select **Download LRC**. For your first test, use a short clip with clear English speech. Singing and background music may reduce transcription accuracy. The spoken demo is also available without installing a model. The theme follows your system until you change it with **Dark mode**; your choice is saved in this browser.
-
-## YouTube practice
-
-To transcribe from a link, install yt-dlp in the same Python environment (with a supported Node.js runtime on PATH):
-
-```powershell
+```sh
 py -3.11 -m pip install -U "yt-dlp[default]"
 ```
 
-Restart the server. Paste a YouTube link on the start screen and select **Continue**. Use only videos whose audio you have permission to download. The app requests only an audio stream, without browser cookies or a login, then transcribes it locally. The temporary download is removed when processing ends or fails. Try a public, non-live video up to 10 minutes; the app accepts at most 50 MB of downloaded audio. Some videos may not provide an accessible audio stream.
+To run it with Docker:
 
-Open **More sources → Use existing subtitles** and select **Load subtitles** to use a public creator-provided English caption track or your own subtitle file without transcribing. The video must allow embedding to play in practice mode; you can download the LRC from the review panel without playing the video.
-
-Transcriptions are cached in the local SQLite database `data/lyrics.sqlite3` by video ID, so different URLs for the same video reuse the same draft. **Save to library** stores your edits separately from the original transcription. Opening the same link again loads that reviewed version directly into practice without downloading audio again.
-
-In review, open **Compare with reference lyrics**. To correct the words, paste the lyrics for the exact recording (plain text or LRC, not a web link) into **Reference lyrics** and choose **Compare with reference**. Or expand **Find reference lyrics on LRCLIB**, check the suggested title and artist, and choose a result. Older cached drafts may need the song title entered manually. The manual lookup sends only the search fields to LRCLIB after you click the button. The automatic YouTube preparation flow also searches LRCLIB using track and artist inferred from the video title (never the audio). It uses plain text and does not send or use the video's audio or timing.
-
-The comparison ignores reference timestamps and metadata. Suggestions replace short phrases surrounded by matching text without moving any time markers in the draft. Expand **Differences to check manually** to review unmatched sections. Saving a reviewed YouTube draft also saves its reference text so you can reuse it without another lookup.
-
-Use **Preview full replacement** to put all reference words on the existing draft timestamps at once. The app estimates which cue should hold text that Whisper missed, but cannot recover exact timing for omitted phrases without listening to the audio. Review the preview before replacing the draft, then edit or save as usual.
-
-Alternatively, upload a VTT, SRT or LRC file or paste timed lyrics for that exact version:
-
-```lrc
-[00:12.50] Take a breath and start again.
-[00:16.20] I left my worries at the door.
-[00:20.00]
+```sh
+docker compose up --build -d
 ```
 
-For LRC input, each timestamp marks a line's start and the preceding line's end. Add a final empty timestamp to stop playback before the video ends. LRC cannot encode overlapping end times, but caption playback uses the original ends. The YouTube player may start at a nearby keyframe.
+> Use only videos whose audio you have permission to download. The app requests the audio stream only, never cookies or logins, and deletes the temporary file once processing ends.
 
-Type the missing letters in order. Spaces, punctuation, and capitalization do not affect scoring. Practice keeps the letters you actually type visible, so incorrect input can be reviewed and corrected without replacing it with the expected answer. Browser spellcheck, browser autocorrection and automatic capitalization are disabled for the exercise input. This is separate from automatic transcript correction before practice. A correct answer advances to the next line without changing difficulty. Easy hides one word, Medium hides roughly half, and Hard hides every word. You can edit or replay without penalty, or choose **Show answer** to skip a line. Changing difficulty starts a new round.
-
-In both practice modes, an early correct answer keeps the current line playing and advances naturally when the cue ends, without skipping the remaining audio. If the answer is not yet correct at that point, playback pauses until you get it right. Adjacent lines reuse the current position. **Play line** replays from the selected line's start.
-
-## Tests
-
-Run `node --test` and `python -B -m unittest` for the automated suites.
-For the missing-letter layout regression, paste `scripts/check-slot-layout.js`
-into the browser console on the loaded app. It checks 60 typing/deletion states
-across narrow and wide layouts, including wrapped words, using real geometry.
-
-### Brand assets
-
-`logo.svg` is the master for the rounded, staggered LL monogram. The header
-inverts it in dark mode; app icons use a neutral light background. To regenerate
-the PNG, SVG favicon and multi-resolution ICO assets, install Pillow in your
-development environment and run `python scripts/generate_icons.py`.
-Restart the server after asset-route changes, then reload the browser.
+## 05 / Tests
 
 ```sh
 node --test
 python -B -m unittest
 ```
 
-## Deployment and repository handoff
+CI runs both suites on every push.
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for the non-root container, GitHub Actions CI/CD workflows (`.github/workflows/test.yml` and `.github/workflows/deploy.yml`), `render.yaml` Blueprint, free GitHub-connected hosting options (Hugging Face Spaces, Render, Koyeb, Oracle Cloud), persistent library backups, and security checklist. No remote publication or deployment has been executed automatically.
+## 06 / Docs
 
+- [User guide](docs/GUIDE.md) covers practice modes, reference lyrics, LRC format and the automatic YouTube flow.
+- [Deployment runbook](DEPLOYMENT.md) covers the container, CI/CD, hosting options, backups and the security checklist.
 
-## Automatic YouTube preparation
+---
 
-A bounded background job prepares the selected recording and reports its progress. The horizontal bar displays a stage-weighted estimate (0/20/75/85/100%), not a byte counter or remaining-time estimate; it smoothly approaches each confirmed server milestone and waits there until the next update. Completion reaches 100% before switching views; reduced-motion preferences skip the animation. When LRCLIB provides one sufficiently similar reference, the entire lyric replaces the transcript, including missing lines and repeated choruses. The first result containing usable lyrics is evaluated: more than half of the words in both texts must match in order, with at least six matching words and no explicit artist/version conflict. Later alternatives do not veto a matching first result. If that reference does not qualify, manual review is offered. Catalog timestamps are not adopted: line timing is estimated from recording-derived word anchors and interpolation, so missing passages may need timing adjustments. Older automatic caches are rebuilt from the original transcript; saved human reviews always take precedence. Jobs are in memory and are not durable across server restarts.
-
-## Practice interface
-
-Practice keeps the video, lyric and essential playback controls together. Mode, difficulty and secondary actions live in the options popover. Quicksand is loaded from Google Fonts at weight 300, with a system sans-serif fallback if unavailable; the font request contacts Google. Normal desktop practice is compact, while long lyrics, zoom and small screens can scroll rather than clipping content.
+<p align="center"><sub>Built by <a href="https://github.com/OscarLTC">Oscar Taza</a> · <a href="https://oscartaza.me/">oscartaza.me</a></sub></p>
