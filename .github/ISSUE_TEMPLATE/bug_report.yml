@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the app
+        2. Choose ...
+        3. See error
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Practice game
+        - Local file transcription
+        - YouTube practice
+        - Subtitles / LRC
+        - Lyrics review and library
+        - Interface / themes
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Windows 11, Chrome 131, Python 3.11.9
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Server output or browser console errors. Do not paste full song lyrics.
+      render: text

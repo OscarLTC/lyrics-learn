@@ -11,6 +11,7 @@ Learn English through music: an interactive dictation game with timed lyrics, lo
   <a href="https://github.com/OscarLTC/lyrics-learn/actions/workflows/test.yml"><img src="https://github.com/OscarLTC/lyrics-learn/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white" alt="Python 3.11">
   <img src="https://img.shields.io/badge/Node.js-22-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 22">
+  <img src="https://img.shields.io/badge/License-MIT-yellow" alt="MIT License">
   <img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker ready">
 </p>
 
@@ -88,6 +89,11 @@ CI runs both suites on every push.
 ## 06 / Docs
 
 - [User guide](docs/GUIDE.md) covers practice modes, reference lyrics, LRC format and the automatic YouTube flow.
+- [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)
+
+## License
+
+The code is available under the [MIT License](LICENSE). Song lyrics, audio and videos belong to their respective owners and are not part of this repository.
 
 ---
 
