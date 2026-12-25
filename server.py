@@ -9,13 +9,14 @@ import re
 import sqlite3
 import subprocess
 import sys
+from contextlib import contextmanager
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from lyrics_store import find_lyrics, store_draft, store_review, store_alignment, store_automatic
 from lyric_alignment import AlignmentSetupError, align_lyrics, alignment_runtime
-from transcription import MAX_DURATION, TranscriptionSetupError, get_model, transcribe_media
+from transcription import MAX_DURATION, MAX_TRANSCRIPTIONS, TranscriptionSetupError, get_model, transcribe_media
 
 
 ROOT = Path(__file__).resolve().parent
@@ -60,8 +61,9 @@ ASSETS = {
     "/site.webmanifest",
 }
 LOOKUP_LOCK = Lock()
-TRANSCRIPTION_LOCK = Lock()
-JOBS = Jobs(TRANSCRIPTION_LOCK)
+AUDIO_SLOTS = BoundedSemaphore(MAX_TRANSCRIPTIONS)
+AUDIO_WAIT = 300
+JOBS = Jobs()
 MAX_MEDIA_BYTES = 50 * 1024 * 1024
 LRC_PREFIX = re.compile(r"^\s*(?:\[\d+:[0-5]\d(?:[.:]\d{1,3})?\]\s*)+")
 YOUTUBE_COMMAND = (
@@ -73,6 +75,24 @@ YOUTUBE_COMMAND = (
 
 class YouTubeAudioError(Exception):
     pass
+
+
+class AudioBusyError(Exception):
+    pass
+
+
+@contextmanager
+def audio_slot(on_wait=None, timeout=None):
+    """Hold one of the slots shared by all audio work, waiting in line when none is free."""
+    if not AUDIO_SLOTS.acquire(blocking=False):
+        if on_wait:
+            on_wait()
+        if not AUDIO_SLOTS.acquire(timeout=timeout):
+            raise AudioBusyError("The server is still busy with other recordings. Try again shortly.")
+    try:
+        yield
+    finally:
+        AUDIO_SLOTS.release()
 
 
 def download_youtube_audio(video_id, directory):
@@ -129,7 +149,7 @@ def prepare_song(video_id, stage):
     if cached:
         cues, title = cached["cues"], cached.get("title", "")
     else:
-        with TemporaryDirectory() as directory:
+        with audio_slot(lambda: stage("queue")), TemporaryDirectory() as directory:
             stage("download")
             try:
                 path, title = download_youtube_audio(video_id, directory)
@@ -217,7 +237,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(400, {"error": "Invalid YouTube video ID."})
         if self.path == "/api/jobs":
             key = JOBS.start(video_id, prepare_song)
-            return self.reply(202, {"jobId": key}) if key else self.reply(429, {"error": "Another recording is being prepared. Try again shortly."})
+            return self.reply(202, {"jobId": key}) if key else self.reply(429, {"error": "Too many recordings are being prepared. Try again shortly."})
         if self.path == "/api/save-lyrics":
             return self.save_review(video_id, payload)
         if self.path == "/api/transcribe-youtube":
@@ -266,8 +286,6 @@ class Handler(SimpleHTTPRequestHandler):
                     or not isinstance(text, str) or not 0 < len(text.strip()) <= 400):
                 return self.reply(400, {"error": "Invalid timed lyric line."})
             normalized.append({"start": start, "end": end, "text": text})
-        if not TRANSCRIPTION_LOCK.acquire(blocking=False):
-            return self.reply(429, {"error": "An audio analysis is already running."})
         try:
             cached = find_lyrics(video_id)
             if not cached:
@@ -275,8 +293,8 @@ class Handler(SimpleHTTPRequestHandler):
             saved = cached.get("alignment")
             if saved and saved["lines"] == normalized:
                 return self.reply(200, {"alignment": saved})
-            alignment_runtime()
-            with TemporaryDirectory() as directory:
+            with audio_slot(timeout=AUDIO_WAIT), TemporaryDirectory() as directory:
+                alignment_runtime()
                 path, _ = download_youtube_audio(video_id, directory)
                 timings = align_lyrics(path, normalized)
             if not any(any(row) for row in timings):
@@ -284,6 +302,8 @@ class Handler(SimpleHTTPRequestHandler):
             alignment = {"lines": normalized, "timings": timings}
             store_alignment(video_id, alignment)
             self.reply(200, {"alignment": alignment})
+        except AudioBusyError as error:
+            self.reply(429, {"error": str(error)})
         except AlignmentSetupError as error:
             self.reply(503, {"error": str(error)})
         except subprocess.TimeoutExpired:
@@ -294,8 +314,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply(500, {"error": "Could not read audio or update the local lyrics library."})
         except Exception:
             self.reply(422, {"error": "Could not align the lyrics with this recording."})
-        finally:
-            TRANSCRIPTION_LOCK.release()
 
     def handle_transcription(self, video_id=None):
         self.close_connection = True
@@ -308,8 +326,6 @@ class Handler(SimpleHTTPRequestHandler):
                 size = 0
             if not 0 < size <= MAX_MEDIA_BYTES:
                 return self.reply(413, {"error": "Choose a nonempty media file up to 50 MB."})
-        if not TRANSCRIPTION_LOCK.acquire(blocking=False):
-            return self.reply(429, {"error": "A transcription is already running."})
         title = ""
         try:
             if video_id is not None:
@@ -319,7 +335,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(500, {"error": "Could not read the local lyrics library."})
                 if cached:
                     return self.reply(200, cached)
-            with TemporaryDirectory() as directory:
+            with audio_slot(timeout=AUDIO_WAIT), TemporaryDirectory() as directory:
                 if video_id is not None:
                     get_model()
                     path, title = download_youtube_audio(video_id, directory)
@@ -341,6 +357,8 @@ class Handler(SimpleHTTPRequestHandler):
                     store_draft(video_id, cues, title)
                 except (sqlite3.Error, OSError):
                     return self.reply(500, {"error": "Could not save the transcription to the local lyrics library."})
+        except AudioBusyError as error:
+            return self.reply(429, {"error": str(error)})
         except TranscriptionSetupError as error:
             return self.reply(503, {"error": str(error)})
         except subprocess.TimeoutExpired:
@@ -351,8 +369,6 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(422, {"error": str(error)})
         except Exception:
             return self.reply(422, {"error": "Could not transcribe the file. Try an MP3 or MP4 with a clear audio track."})
-        finally:
-            TRANSCRIPTION_LOCK.release()
         result = {"cues": cues}
         if title:
             result["title"] = title

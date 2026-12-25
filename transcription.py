@@ -3,12 +3,16 @@
 import os
 import re
 from pathlib import Path
+from threading import Lock
 
 
 DEFAULT_MODEL = os.environ.get("LYRICS_WHISPER_MODEL", "base.en")
 MODEL_PATH = Path(__file__).resolve().parent / "models" / DEFAULT_MODEL
 MAX_DURATION = 600
+# Each extra worker lets one more recording run at the same time, at the cost of memory.
+MAX_TRANSCRIPTIONS = max(1, int(os.environ.get("LYRICS_MAX_TRANSCRIPTIONS") or 2))
 _model = None
+_model_lock = Lock()
 
 
 class TranscriptionSetupError(Exception):
@@ -20,6 +24,11 @@ def _has_model_files(path):
 
 
 def get_model():
+    with _model_lock:
+        return _load_model()
+
+
+def _load_model():
     global _model
     if _model is None:
         model_name = os.environ.get("LYRICS_WHISPER_MODEL", DEFAULT_MODEL)
@@ -37,7 +46,8 @@ def get_model():
             raise TranscriptionSetupError("Install the local Whisper model using the README instructions.")
         try:
             from faster_whisper import WhisperModel
-            _model = WhisperModel(str(model_path), device="cpu", compute_type="int8", local_files_only=True)
+            _model = WhisperModel(str(model_path), device="cpu", compute_type="int8",
+                                  num_workers=MAX_TRANSCRIPTIONS, local_files_only=True)
         except (ImportError, OSError, RuntimeError, ValueError) as error:
             raise TranscriptionSetupError("Could not load the local model. Check the README setup.") from error
     return _model

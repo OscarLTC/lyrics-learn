@@ -4,6 +4,7 @@ from functools import lru_cache
 from math import isfinite
 from pathlib import Path
 import re
+from threading import RLock
 import unicodedata
 
 from transcription import MAX_DURATION
@@ -14,12 +15,21 @@ WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 SETUP = "Install WhisperX and download the alignment model and NLTK data as described in the README."
 
 
+# The alignment model is large, so it is loaded and used by one request at a time.
+_runtime_lock = RLock()
+
+
 class AlignmentSetupError(Exception):
     pass
 
 
-@lru_cache(maxsize=1)
 def alignment_runtime():
+    with _runtime_lock:
+        return _load_runtime()
+
+
+@lru_cache(maxsize=1)
+def _load_runtime():
     try:
         import nltk
         import whisperx
@@ -43,9 +53,10 @@ def align_lyrics(path, lines):
     duration = len(audio) / 16000
     if duration > MAX_DURATION:
         raise ValueError("Use a video up to 10 minutes.")
-    return align_lines(lines, duration, lambda segment: align(
-        [segment], model, metadata, audio, "cpu", interpolate_method="ignore"
-    )["word_segments"])
+    with _runtime_lock:
+        return align_lines(lines, duration, lambda segment: align(
+            [segment], model, metadata, audio, "cpu", interpolate_method="ignore"
+        )["word_segments"])
 
 
 def align_lines(lines, duration, align_segment):

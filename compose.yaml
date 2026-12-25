@@ -9,6 +9,7 @@ services:
       LYRICS_PORT: "8000"
       # Set to the exact external origin only behind an authenticated TLS proxy.
       LYRICS_PUBLIC_ORIGIN: "${LYRICS_PUBLIC_ORIGIN:-http://localhost:8000}"
+      LYRICS_MAX_TRANSCRIPTIONS: "${LYRICS_MAX_TRANSCRIPTIONS:-2}"
     volumes:
       - lyrics-data:/app/data
       - ./models:/app/models:ro
