@@ -2,12 +2,12 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, Lock
+from threading import BoundedSemaphore, Event, Thread
 from time import monotonic, sleep
 from unittest.mock import patch
 
 from automatic_reference import compatible_artist, correct
-from lyrics_store import store_review, store_draft, store_automatic
+from lyrics_store import find_lyrics, store_alignment, store_automatic, store_draft, store_review
 from pipeline_jobs import Jobs
 from server import prepare_song
 
@@ -151,7 +151,7 @@ class PipelineTest(unittest.TestCase):
     def test_job_progress_moves_only_at_stage_checkpoints(self):
         from queue import Queue
         observed, advance = Queue(), Queue()
-        jobs = Jobs(Lock())
+        jobs = Jobs()
         def worker(_, stage):
             for name in ("cache", "download", "transcribe", "format", "correct"):
                 stage(name)
@@ -164,8 +164,8 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(jobs.get(key)["progress"], percentage)
             advance.put(None)
 
-    def test_running_jobs_deduplicate_reject_contention_and_release_after_failure(self):
-        jobs = Jobs(Lock())
+    def test_running_jobs_deduplicate_enforce_limit_and_free_it_after_failure(self):
+        jobs = Jobs(limit=1)
         entered, resume = Event(), Event()
         def worker(video, stage):
             stage("correct")
@@ -187,13 +187,63 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(jobs.get(key)["error"], "Recording unavailable.")
         self.assertIsNotNone(jobs.start("two", lambda *_: {}))
 
+    def test_songs_share_audio_slots_then_queue_without_blocking_saved_ones(self):
+        running, resume = {"video-one--", "video-two--"}, Event()
+        entered = {video: Event() for video in (*running, "video-three")}
+        def download(video, _):
+            entered[video].set()
+            resume.wait(5)
+            return Path("audio"), TITLE
+        def wait_for(check):
+            deadline = monotonic() + 3
+            while not check() and monotonic() < deadline:
+                sleep(.01)
+            self.assertTrue(check())
+        jobs = Jobs()
+        with (TemporaryDirectory() as folder, patch("lyrics_store.DB_PATH", Path(folder)/"library.sqlite3"),
+              patch("server.AUDIO_SLOTS", BoundedSemaphore(2)), patch("server.download_youtube_audio", side_effect=download),
+              patch("server.transcribe_media", return_value=CUES), patch("automatic_reference.search", return_value=[])):
+            store_draft("saved-video", CUES, TITLE)
+            store_review("saved-video", "[00:01] Saved", "")
+            try:
+                keys = [jobs.start(video, prepare_song) for video in sorted(running)]
+                self.assertTrue(all(entered[video].wait(3) for video in running))
+                keys.append(jobs.start("video-three", prepare_song))
+                wait_for(lambda: jobs.get(keys[2])["stage"] == "queue")
+                self.assertFalse(entered["video-three"].is_set())
+                saved = jobs.start("saved-video", prepare_song)
+                wait_for(lambda: jobs.get(saved)["status"] == "done")
+            finally:
+                resume.set()
+            wait_for(lambda: all(jobs.get(key)["status"] == "done" for key in keys))
+
+    def test_failed_audio_work_frees_its_slot_and_a_long_wait_is_reported(self):
+        from server import AudioBusyError, audio_slot
+        with patch("server.AUDIO_SLOTS", BoundedSemaphore(1)):
+            with self.assertRaises(RuntimeError), audio_slot():
+                raise RuntimeError
+            with audio_slot(), self.assertRaises(AudioBusyError), audio_slot(timeout=.01):
+                pass
+
+    def test_concurrent_updates_to_one_song_keep_both_results(self):
+        with TemporaryDirectory() as folder, patch("lyrics_store.DB_PATH", Path(folder)/"library.sqlite3"):
+            for attempt in range(10):
+                video = f"video-{attempt:05}"
+                store_draft(video, CUES, TITLE)
+                threads = [Thread(target=store_automatic, args=(video, {"cues": CUES})),
+                           Thread(target=store_alignment, args=(video, {"lines": []}))]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+                self.assertTrue({"automatic", "alignment"} <= find_lyrics(video).keys())
+
     def test_http_contract_and_exact_public_origin(self):
         import json
         from http.client import HTTPConnection
         from http.server import ThreadingHTTPServer
-        from threading import Thread
         from server import Handler
-        jobs = Jobs(Lock())
+        jobs = Jobs()
         result = {"cues": CUES, "title": TITLE, "needsReference": True}
         with (ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server,
               patch("server.JOBS", jobs), patch("server.prepare_song", return_value=result),

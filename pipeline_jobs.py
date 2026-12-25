@@ -1,16 +1,18 @@
-"""Small, in-memory pollable job registry. Only one audio operation runs at once."""
+"""Small, in-memory pollable job registry. Workers wait for their own audio slot."""
 import secrets
 from threading import Lock, Thread
 from time import monotonic
 
 
 # Weighted checkpoints report completed stages, not elapsed time or a predicted ETA.
-PROGRESS = {"cache": 0, "download": 0, "transcribe": 20, "format": 75, "correct": 85}
+PROGRESS = {"cache": 0, "queue": 0, "download": 0, "transcribe": 20, "format": 75, "correct": 85}
+MAX_RUNNING = 8
+MAX_ENTRIES = 32
 
 
 class Jobs:
-    def __init__(self, gate):
-        self.gate = gate
+    def __init__(self, limit=MAX_RUNNING):
+        self.limit = limit
         self.lock = Lock()
         self.entries = {}
 
@@ -21,10 +23,10 @@ class Jobs:
             for key, (video, state, _) in self.entries.items():
                 if video == video_id and state["status"] == "running":
                     return key
-            if not self.gate.acquire(blocking=False):
+            if sum(state["status"] == "running" for _, state, _ in self.entries.values()) >= self.limit:
                 return None
-            if len(self.entries) >= 32:
-                del self.entries[next(iter(self.entries))]
+            if len(self.entries) >= MAX_ENTRIES:
+                del self.entries[next(k for k, v in self.entries.items() if v[1]["status"] != "running")]
             key = secrets.token_urlsafe(24)
             state = {"status": "running", "stage": "cache", "progress": 0}
             self.entries[key] = (video_id, state, now)
@@ -44,13 +46,11 @@ class Jobs:
                 with self.lock:
                     state.update(final)
                     self.entries[key] = (video_id, state, monotonic())
-                    self.gate.release()
         try:
             Thread(target=run, daemon=True).start()
         except RuntimeError:
             with self.lock:
                 del self.entries[key]
-                self.gate.release()
             return None
         return key
 

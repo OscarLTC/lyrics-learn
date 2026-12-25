@@ -53,6 +53,8 @@ def store_draft(video_id, cues, title=""):
 
 def store_alignment(video_id, alignment):
     with connect() as connection:
+        # Take the write lock before reading so a concurrent job cannot be overwritten.
+        connection.execute("BEGIN IMMEDIATE")
         row = connection.execute("SELECT raw_cues FROM youtube_lyrics WHERE video_id = ?", (video_id,)).fetchone()
         raw = json.loads(row[0])
         if isinstance(raw, list):
@@ -73,6 +75,8 @@ def store_review(video_id, lrc, reference):
 def store_automatic(video_id, result):
     """Cache the automatic suggestion independently of the editable human review."""
     with connect() as connection:
+        # Take the write lock before reading so a concurrent job cannot be overwritten.
+        connection.execute("BEGIN IMMEDIATE")
         row = connection.execute("SELECT raw_cues FROM youtube_lyrics WHERE video_id = ?", (video_id,)).fetchone()
         raw = json.loads(row[0])
         if isinstance(raw, list):
