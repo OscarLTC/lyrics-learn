@@ -1,4 +1,4 @@
-import { answerLetters, letterFeedback, makeExercise, matches, parseLrc, videoId } from './game.mjs';
+import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId } from './game.mjs';
 import { captionsToLrc, parseCaptions, phraseCues } from './captions.mjs';
 import { applyReferenceSuggestion, availableReferences, buildFullReferenceDraft, compareReference, referenceSearchUrl, suggestSongSearch } from './reference.mjs';
 
@@ -402,20 +402,21 @@ ui('listen').addEventListener('click', () => {
 function updateAnswer(event) {
   if (answered || index >= lines.length) return;
   const input = ui('answer');
-  const letters = letterFeedback(input.value, exercise.expected);
+  const result = checkAnswer(input.value, exercise.expected);
   const typing = songTyping();
   const slots = typing ? typingLetters : slotGroups.flat();
   slots.forEach((slot, position) => {
-    const typed = letters[position];
+    const typed = result.slots[position];
     const base = typing ? 'typing-letter' : 'letter-slot';
     if (!typing) slot.textContent = typed?.character ?? '';
     slot.className = typed ? `${base} ${typed.correct ? 'is-match' : 'is-mismatch'}` : base;
   });
-  markCursor(slots, letters.length);
+  markCursor(slots, result.slots.length);
   if (event.isComposing) return;
-  if (!matches(input.value, exercise.expected)) {
-    ui('feedback').textContent = letters.length > slots.length ? 'Too many characters.'
-      : letters.length === slots.length ? 'Not quite.' : '';
+  if (!result.correct) {
+    const { right, total } = result.words;
+    ui('feedback').textContent = result.extra ? 'Too many characters.'
+      : !result.complete ? '' : total > 1 ? `Not quite. ${right} of ${total} words are right.` : 'Not quite.';
     return;
   }
   answered = true;
@@ -475,6 +476,7 @@ ui('url').addEventListener('invalid', () => closeOptions('source-options'));
 
 const importStages = {
   cache: 'Checking the lyrics library…',
+  queue: 'Waiting for other songs to finish…',
   download: 'Downloading the audio…',
   transcribe: 'Transcribing the audio…',
   format: 'Preparing timed lyrics…',

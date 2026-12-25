@@ -70,7 +70,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
 
   answer.value = 'Take a breath and start agaiw';
   answer.emit('input');
-  assert.match(get('feedback').textContent, /Not quite/);
+  assert.equal(get('feedback').textContent, 'Not quite. 5 of 6 words are right.');
   assert.equal(queuedAdvance, undefined);
   assert.equal(get('progress').textContent, 'Line 1 of 4');
 

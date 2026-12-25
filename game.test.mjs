@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answerLetters, letterFeedback, makeExercise, matches, parseLrc, videoId } from './game.mjs';
+import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId } from './game.mjs';
 
 test('sorts LRC timestamps and preserves repeated lines', () => {
   assert.deepEqual(parseLrc('[ar:Example]\n[00:10.50][00:20.5] Again\n[00:02] First'), [
@@ -50,10 +50,14 @@ test('difficulty controls how many words are hidden without reordering answers',
   assert.equal(hard.parts.filter((part) => part.text).map((part) => part.text).join(''), '   .');
 });
 
+const matches = (answer, expected) => checkAnswer(answer, expected).correct;
+const shown = (answer, expected) => checkAnswer(answer, expected).slots
+  .map(({ character, correct }) => correct ? character : `<${character}>`).join('');
+
 test('maps letters in order while ignoring punctuation and spaces', () => {
   assert.deepEqual(answerLetters('  '), []);
   assert.deepEqual(answerLetters('cafe\u0301'), ['c', 'a', 'f', 'é']);
-  assert.deepEqual(letterFeedback('C-a,x', 'cat'), [
+  assert.deepEqual(checkAnswer('C-a,x', 'cat').slots, [
     { character: 'C', correct: true }, { character: 'a', correct: true }, { character: 'x', correct: false },
   ]);
 });
@@ -64,4 +68,37 @@ test('ignores capitalization, all whitespace and punctuation, not spelling or le
   assert.ok(matches('youcouldsetthebarbeyondthestars', 'You could set the bar, Beyond the stars'));
   assert.ok(!matches('icanthearyoux', "I can't hear you"));
   assert.ok(!matches('you hear', 'hear you'));
+  assert.ok(!matches('', 'hear you'));
+});
+
+test('accepts contractions and their long forms in both directions', () => {
+  for (const [short, long] of [
+    ["I'm here", 'I am here'], ['I’m here', 'I AM here'], ["he's gone", 'he has gone'], ["he's here", 'he is here'],
+    ["I'd go", 'I would go'], ["they can't stop", 'they cannot stop'], ["we won't stop", 'we will not stop'],
+    ["I'm not gonna go", 'I am not going to go'], ['I wanna go', 'I want to go'], ["'cause I should've", 'because I should have'],
+  ]) {
+    assert.ok(matches(long, short), `${long} for ${short}`);
+    assert.ok(matches(short, long), `${short} for ${long}`);
+  }
+  assert.ok(matches('iamhere', "I'm here"));
+  assert.ok(!matches('John is car', "John's car"));
+  assert.ok(!matches('we will', 'well'));
+  assert.ok(!matches('I are here', "I'm here"));
+});
+
+test('keeps each mistake inside its own word', () => {
+  assert.equal(shown('her friend', 'here friend'), 'her<>friend');
+  assert.equal(shown('heree friend', 'here friend'), 'her<e>friend');
+  assert.equal(shown('i an here', "I'm here"), 'i<a>here');
+  assert.deepEqual(checkAnswer('her friend', 'here friend').words, { right: 1, total: 2 });
+});
+
+test('does not flag a long form that is still being typed', () => {
+  assert.equal(shown('I a', "I'm here"), 'Ia');
+  assert.equal(shown('I am', "I'm here"), 'Im');
+  const partial = checkAnswer('going t', 'gonna');
+  assert.equal(partial.correct, false);
+  assert.equal(partial.complete, false);
+  assert.ok(partial.slots.every((slot) => slot.correct));
+  assert.equal(checkAnswer('hear youx', 'hear you').extra, 1);
 });
