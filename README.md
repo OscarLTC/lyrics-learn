@@ -58,7 +58,7 @@ flowchart LR
 ## 04 / Quick start
 
 ```sh
-py -3.11 -m pip install -r requirements.txt
+py -3.11 -m pip install -r requirements.txt -c requirements.lock
 py -3.11 -c "from faster_whisper.utils import download_model; download_model('base.en', output_dir='models/base.en', use_auth_token=False)"
 py -3.11 server.py
 ```
