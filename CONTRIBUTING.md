@@ -10,7 +10,7 @@ Thanks for your interest. Lyric Lane is a personal project, but bug reports, ide
 ## Local setup
 
 ```sh
-py -3.11 -m pip install -r requirements.txt
+py -3.11 -m pip install -r requirements.txt -c requirements.lock
 py -3.11 server.py
 ```
 
