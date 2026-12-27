@@ -64,7 +64,7 @@ py -3.11 -c "from faster_whisper.utils import download_model; download_model('ba
 py -3.11 server.py
 ```
 
-Open **http://127.0.0.1:8000**. The spoken demo works even if no model is installed. To practice from YouTube links, also install `yt-dlp`:
+Open **http://localhost:8000**. The spoken demo works even if no model is installed. To practice from YouTube links, also install `yt-dlp`:
 
 ```sh
 py -3.11 -m pip install -U "yt-dlp[default]"

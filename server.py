@@ -211,6 +211,16 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
             return self.reply(200, {"status": "ok"})
+        # Many music videos refuse to play when the page embedding them has an IP address.
+        port = self.server.server_port
+        if (self.path.partition("?")[0] in {"/", "/index.html"}
+                and self.headers.get("Host") == f"127.0.0.1:{port}"
+                and PUBLIC_ORIGIN in {"", f"http://localhost:{port}"}):
+            self.send_response(302)
+            self.send_header("Location", f"http://localhost:{port}/")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            return self.end_headers()
         if self.path.startswith("/api/jobs/"):
             state = JOBS.get(self.path.removeprefix("/api/jobs/"))
             return self.reply(200, state) if state else self.reply(404, {"error": "Job not found or expired."})
@@ -412,6 +422,6 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"Open http://{HOST}:{PORT}")
+    print(f"Open http://{'localhost' if HOST == '127.0.0.1' else HOST}:{PORT}")
     with ThreadingHTTPServer((HOST, PORT), Handler) as server:
         server.serve_forever()

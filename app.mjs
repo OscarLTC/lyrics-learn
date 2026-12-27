@@ -263,14 +263,17 @@ async function mountPlayer(id, version) {
           status.textContent = '';
           updateListen();
         },
-        onError() {
+        onError({ data } = {}) {
           clearTimeout(timeout);
           if (version !== sourceVersion) return;
           clearYoutubeBoundary();
           playedIndex = undefined;
           ready = false;
           finishCue();
-          status.textContent = 'This video could not be played here. Try another embeddable video.';
+          status.textContent = [101, 150].includes(data)
+            ? 'The owner of this video does not allow it to play here. Try another upload of the song.'
+            : data === 100 ? 'This video was removed or is private. Try another one.'
+              : `YouTube could not play this video${data ? ` (error ${data})` : ''}. Try again or use another video.`;
           updateListen();
         },
         onAutoplayBlocked() {
