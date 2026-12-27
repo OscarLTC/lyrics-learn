@@ -35,10 +35,17 @@ class CaptionsTest(unittest.TestCase):
                     ("/site.webmanifest", "application/manifest+json", 200),
                     ("/server.py?v=1", "text/html", 404),
                 ):
-                    connection.request("GET", path)
+                    connection.request("GET", path, headers={"Host": f"localhost:{server.server_port}"})
                     with connection.getresponse() as response:
                         self.assertEqual(response.status, status)
                         self.assertEqual(response.headers.get_content_type(), content_type)
+                        response.read()
+                for path, status in (("/", 302), ("/app.mjs", 200), ("/healthz", 200)):
+                    connection.request("GET", path)
+                    with connection.getresponse() as response:
+                        self.assertEqual(response.status, status)
+                        if status == 302:
+                            self.assertEqual(response.headers["Location"], f"http://localhost:{server.server_port}/")
                         response.read()
             finally:
                 connection.close()

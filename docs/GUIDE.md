@@ -12,7 +12,7 @@ py -3.11 server.py
 
 Run the commands from the project directory. The first two commands download the dependency and English model once. Transcription itself uses the local model on CPU, without sending media to another service. On systems without the Windows Python launcher, use Python 3.11 directly.
 
-Open `http://127.0.0.1:8000`. Under **More sources → Use a local audio or video file**, choose a short MP3 or MP4 and click **Transcribe file**. Review the LRC draft, select **Start practice**, then play a line or select **Download LRC**. For your first test, use a short clip with clear English speech. Singing and background music may reduce transcription accuracy. The spoken demo is also available without installing a model. The theme follows your system until you change it with **Dark mode**; your choice is saved in this browser.
+Open `http://localhost:8000` (the app redirects `127.0.0.1` there, because many music videos refuse to play on a page with an IP address). Under **More sources → Use a local audio or video file**, choose a short MP3 or MP4 and click **Transcribe file**. Review the LRC draft, select **Start practice**, then play a line or select **Download LRC**. For your first test, use a short clip with clear English speech. Singing and background music may reduce transcription accuracy. The spoken demo is also available without installing a model. The theme follows your system until you change it with **Dark mode**; your choice is saved in this browser.
 
 ## YouTube practice
 
