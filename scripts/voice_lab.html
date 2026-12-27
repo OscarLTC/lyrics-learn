@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Laboratorio de voz</title>
+<style>
+  :root { color-scheme: light dark; --ok: light-dark(#176b3a, #7ddba0); --bad: light-dark(#b3261e, #ff9a92); --line: light-dark(#ccc, #444); }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; }
+  section { border-top: 1px solid var(--line); padding: 1rem 0; }
+  h2 { font-size: 1.2rem; margin: 0 0 .5rem; }
+  button { font: inherit; padding: .4rem .8rem; margin: 0 .5rem .5rem 0; cursor: pointer; }
+  button.recording { background: var(--bad); color: Canvas; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { text-align: left; padding: .35rem .6rem .35rem 0; border-top: 1px solid var(--line); vertical-align: top; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); font-weight: 600; text-decoration: underline; }
+  small { opacity: .75; } .scroll { overflow-x: auto; }
+</style>
+<h1>Laboratorio de voz</h1>
+<p>Graba cada línea dos veces, hablando normal y no cantando: una <b>bien</b> y otra con el <b>error a propósito</b>.
+Pulsa para empezar y otra vez para parar. Las grabaciones se quedan en <code>data/voice-lab/</code>.</p>
+<label id="browser-option"><input type="checkbox" id="browser"> Comparar también con el reconocimiento del navegador
+<small>(Chrome puede enviar tu voz a Google)</small></label>
+<p id="status" role="status"></p>
+<main></main>
+<section><button id="report">Ver resumen</button><div id="summary" class="scroll"></div></section>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+if (!Recognition) $('browser-option').hidden = true;
+const say = (text) => { $('status').textContent = text; };
+let active = null;
+
+async function post(path, body) {
+  const response = await fetch(path, { method: 'POST', body });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+function listen() {
+  if (!Recognition || !$('browser').checked) return { stop: async () => '' };
+  const recognition = Object.assign(new Recognition(), { lang: 'en-US', continuous: true });
+  let text = '';
+  recognition.onresult = (event) => { text = [...event.results].map((r) => r[0].transcript).join(' '); };
+  const ended = new Promise((resolve) => { recognition.onend = resolve; });
+  recognition.start();
+  return { stop: async () => {
+    recognition.stop();
+    await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 3000))]);
+    return text;
+  } };
+}
+
+async function start(button) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+  const recorder = new MediaRecorder(stream);
+  const chunks = [];
+  recorder.ondataavailable = (event) => chunks.push(event.data);
+  recorder.start();
+  const speech = listen();
+  const label = button.textContent;
+  button.textContent = '■ Parar';
+  button.classList.add('recording');
+  return async () => {
+    const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
+    recorder.stop();
+    const browser = await speech.stop();
+    await stopped;
+    stream.getTracks().forEach((track) => track.stop());
+    button.textContent = label;
+    button.classList.remove('recording');
+    return { audio: new Blob(chunks, { type: recorder.mimeType }), browser };
+  };
+}
+
+function resultTable(results) {
+  const rows = Object.entries(results).map(([name, result]) => make('tr', {},
+    make('td', {}, name, make('br'), make('small', { textContent: result.seconds == null ? '' : `${result.seconds} s` })),
+    make('td', {},
+      make('div', {}, ...result.words.flatMap(({ word, ok, note }) =>
+        [make('span', { className: ok ? 'ok' : 'bad', title: note, textContent: ok ? word : `${word} (${note})` }), ' '])),
+      make('small', { textContent: `Oyó: ${result.heard || 'nada'}` }))));
+  return make('table', {}, ...rows);
+}
+
+function takeButton(line, index, take, output) {
+  const button = make('button', { textContent: `● ${take === 'good' ? 'Bien' : `Con error: «${line.wrong}»`}` });
+  if (line.done.includes(take)) button.append(' ✓');
+  button.onclick = async () => {
+    if (active && active.button !== button) return say('Para primero la otra grabación.');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      if (!active) {
+        const stop = await start(button);
+        active = { button, stop };
+        return say('Grabando…');
+      }
+      const { stop } = active;
+      active = null;
+      const { audio, browser } = await stop();
+      say('Analizando…');
+      const results = await post(`/take?${new URLSearchParams({ line: index, take, browser })}`, audio);
+      if (!button.textContent.includes('✓')) button.append(' ✓');
+      const player = make('audio', { controls: true, src: URL.createObjectURL(audio) });
+      output.replaceChildren(player, resultTable(results));
+      say('');
+    } catch (error) {
+      say(error.name === 'NotAllowedError' ? 'Permite el micrófono en el navegador.' : `Error: ${error.message}`);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return button;
+}
+
+const lines = await (await fetch('/lines')).json();
+document.querySelector('main').append(...lines.map((line, index) => {
+  const output = make('div', { className: 'scroll' });
+  return make('section', {}, make('h2', { textContent: line.text }),
+    takeButton(line, index, 'good', output), takeButton(line, index, 'bad', output),
+    make('small', { textContent: `Error en «${line.target}»: ${line.hint}` }), output);
+}));
+
+$('report').onclick = async () => {
+  say('Calculando el resumen…');
+  try {
+    const table = await post('/report');
+    const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    $('summary').replaceChildren(make('table', {},
+      make('tr', {}, ...['Motor', 'Acepta lo bien dicho', 'Detecta el error', 'Otras palabras aceptadas', 'Tiempo']
+        .map((textContent) => make('th', { textContent }))),
+      ...Object.entries(table).map(([name, entry]) => make('tr', {}, ...[name, entry.good.join(' / '), entry.bad.join(' / '),
+        entry.others.join(' / '), entry.seconds.length ? `${median(entry.seconds)} s` : '—'].map((textContent) => make('td', { textContent }))))));
+    say('');
+  } catch (error) { say(`Error: ${error.message}`); }
+};
+</script>
+</html>

@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import BoundedSemaphore, Thread
 from unittest.mock import patch
 
 from server import HOST, Handler, default_public_origin, read_public_captions
@@ -24,6 +24,7 @@ class CaptionsTest(unittest.TestCase):
                     ("/?", "text/html", 200),
                     ("/app.mjs?v=1", "text/javascript", 200),
                     ("/captions.mjs", "text/javascript", 200),
+                    ("/recorder.mjs", "text/javascript", 200),
                     ("/logo.svg", "image/svg+xml", 200),
                     ("/favicon.svg", "image/svg+xml", 200),
                     ("/favicon.ico?v=ll-1", "image/x-icon", 200),
@@ -144,6 +145,39 @@ class CaptionsTest(unittest.TestCase):
             "RENDER_EXTERNAL_URL": "https://app.onrender.com/",
         }, clear=True):
             self.assertEqual(default_public_origin(), "https://custom.example.com")
+
+    def test_speech_is_transcribed_in_memory_and_rejects_bad_uploads(self):
+        with ThreadingHTTPServer((HOST, 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            port = server.server_port
+
+            def send(body, content_type="application/octet-stream", origin=f"http://{HOST}:{port}"):
+                connection = HTTPConnection(HOST, port, timeout=3)
+                try:
+                    connection.request("POST", "/api/speech", body, {"Origin": origin, "Content-Type": content_type})
+                    with connection.getresponse() as response:
+                        return response.status, json.load(response)
+                finally:
+                    connection.close()
+
+            try:
+                with patch("server.transcribe_speech", side_effect=lambda source: source.read().decode()) as speech:
+                    self.assertEqual(send(b"hold your hand"), (200, {"text": "hold your hand"}))
+                    self.assertEqual(send(b"")[0], 413)
+                    self.assertEqual(send(b"voice", content_type="text/plain")[0], 415)
+                    self.assertEqual(send(b"voice", origin="http://example.test")[0], 403)
+                    with patch("server.MAX_SPEECH_BYTES", 3):
+                        self.assertEqual(send(b"voice")[0], 413)
+                    self.assertEqual(speech.call_count, 1)
+                    speech.side_effect = ValueError("Too short.")
+                    self.assertEqual(send(b"voice"), (422, {"error": "Too short."}))
+                    with patch("server.SPEECH_WAIT", 0.01), patch("server.SPEECH_SLOTS", BoundedSemaphore(1)) as slots:
+                        slots.acquire()
+                        self.assertEqual(send(b"voice")[0], 429)
+            finally:
+                server.shutdown()
+                thread.join(timeout=3)
 
     def test_youtube_link_downloads_only_audio_and_cleans_up_after_transcription(self):
         cues = [{"start": 0.25, "end": 1.5, "text": "A short line."}]

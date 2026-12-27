@@ -10,13 +10,14 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import contextmanager
+from io import BytesIO
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore, Lock
 from lyrics_store import find_lyrics, store_draft, store_review, store_alignment, store_automatic
 from lyric_alignment import AlignmentSetupError, align_lyrics, alignment_runtime
-from transcription import MAX_DURATION, MAX_TRANSCRIPTIONS, TranscriptionSetupError, get_model, transcribe_media
+from transcription import MAX_DURATION, MAX_TRANSCRIPTIONS, TranscriptionSetupError, get_model, transcribe_media, transcribe_speech
 
 
 ROOT = Path(__file__).resolve().parent
@@ -49,6 +50,7 @@ ASSETS = {
     "/game.mjs",
     "/captions.mjs",
     "/reference.mjs",
+    "/recorder.mjs",
     "/styles.css",
     "/theme.js",
     "/logo.svg",
@@ -63,8 +65,12 @@ ASSETS = {
 LOOKUP_LOCK = Lock()
 AUDIO_SLOTS = BoundedSemaphore(MAX_TRANSCRIPTIONS)
 AUDIO_WAIT = 300
+# Short voice clips have their own slots, so they do not wait behind whole songs.
+SPEECH_SLOTS = BoundedSemaphore(2)
+SPEECH_WAIT = 20
 JOBS = Jobs()
 MAX_MEDIA_BYTES = 50 * 1024 * 1024
+MAX_SPEECH_BYTES = 5 * 1024 * 1024
 LRC_PREFIX = re.compile(r"^\s*(?:\[\d+:[0-5]\d(?:[.:]\d{1,3})?\]\s*)+")
 YOUTUBE_COMMAND = (
     sys.executable, "-m", "yt_dlp", "--ignore-config",
@@ -211,7 +217,7 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in {"/api/jobs", "/api/captions", "/api/transcribe", "/api/transcribe-youtube", "/api/save-lyrics", "/api/align-lyrics"}:
+        if self.path not in {"/api/jobs", "/api/captions", "/api/transcribe", "/api/speech", "/api/transcribe-youtube", "/api/save-lyrics", "/api/align-lyrics"}:
             return self.reply(404, {"error": "Not found."})
         host = self.headers.get("Host", "").lower()
         port = self.server.server_port
@@ -222,6 +228,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403, {"error": "Use the configured application origin."})
         if self.path == "/api/transcribe":
             return self.handle_transcription()
+        if self.path == "/api/speech":
+            return self.handle_speech()
         if self.headers.get_content_type() != "application/json":
             return self.reply(415, {"error": "Send the video ID as JSON."})
         try:
@@ -314,6 +322,34 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply(500, {"error": "Could not read audio or update the local lyrics library."})
         except Exception:
             self.reply(422, {"error": "Could not align the lyrics with this recording."})
+
+    def handle_speech(self):
+        """Transcribe one spoken line in memory. The recording is never written to disk."""
+        self.close_connection = True
+        if self.headers.get_content_type() != "application/octet-stream":
+            return self.reply(415, {"error": "Send an audio recording."})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            size = 0
+        if not 0 < size <= MAX_SPEECH_BYTES:
+            return self.reply(413, {"error": "The recording is empty or too large."})
+        recording = self.rfile.read(size)
+        if len(recording) < size:
+            return self.reply(400, {"error": "The upload was incomplete."})
+        if not SPEECH_SLOTS.acquire(timeout=SPEECH_WAIT):
+            return self.reply(429, {"error": "Other recordings are being checked. Try again shortly."})
+        try:
+            text = transcribe_speech(BytesIO(recording))
+        except TranscriptionSetupError as error:
+            return self.reply(503, {"error": str(error)})
+        except ValueError as error:
+            return self.reply(422, {"error": str(error)})
+        except Exception:
+            return self.reply(422, {"error": "Could not read the recording. Try again."})
+        finally:
+            SPEECH_SLOTS.release()
+        self.reply(200, {"text": text})
 
     def handle_transcription(self, video_id=None):
         self.close_connection = True

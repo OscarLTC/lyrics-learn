@@ -1,4 +1,5 @@
-import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId } from './game.mjs';
+import { answerLetters, checkAnswer, compareSpeech, makeExercise, parseLrc, videoId } from './game.mjs';
+import { startRecording } from './recorder.mjs';
 import { captionsToLrc, parseCaptions, phraseCues } from './captions.mjs';
 import { applyReferenceSuggestion, availableReferences, buildFullReferenceDraft, compareReference, referenceSearchUrl, suggestSongSearch } from './reference.mjs';
 
@@ -37,6 +38,13 @@ let playedIndex;
 let youtubeBoundaryTimer;
 let cueInProgress = false;
 let advanceAtCueEnd = false;
+const MAX_RECORDING_MS = 18000;
+let understoodWords = [];
+let recordState = 'idle';
+let recording;
+let recordingTimer;
+let speechController;
+let takeUrl;
 
 function showStage(stage, focusId) {
   clearTimeout(completionTimer);
@@ -68,37 +76,56 @@ function stopPlayback() {
 }
 
 const songTyping = () => ui('mode').value === 'typing';
+const speaking = () => ui('mode').value === 'speaking';
+
+function resetScore() {
+  index = correct = 0;
+  understoodWords = [];
+}
+
+function scoreText() {
+  if (!speaking()) return `${correct} of ${lines.length} lines correct`;
+  const total = lines.reduce((sum, { text }) => sum + compareSpeech('', text).total, 0);
+  return `${understoodWords.reduce((sum, right) => sum + (right ?? 0), 0)} of ${total} words understood`;
+}
 
 function updateListen() {
-  ui('listen').disabled = index >= lines.length || (!localPlayer && (songId ? !ready : !window.speechSynthesis));
+  ui('listen').disabled = index >= lines.length || ['starting', 'recording'].includes(recordState) || (!localPlayer && (songId ? !ready : !window.speechSynthesis));
 }
 
 function renderLine() {
+  cancelSpeech();
   clearTimeout(advanceTimer);
   advanceTimer = undefined;
   advanceAtCueEnd = false;
   const finished = index === lines.length;
   const typing = songTyping();
-  answered = false;
+  const voice = speaking();
+  // A spoken line can always be skipped, so it never blocks the next one.
+  answered = voice;
   ui('level').disabled = finished;
-  ui('difficulty-field').hidden = typing;
+  ui('difficulty-field').hidden = typing || voice;
+  ui('answer').hidden = voice;
   ui('answer-label').textContent = typing ? 'Type the full lyric' : 'Type the missing words';
-  ui('typing-hint').textContent = typing
+  ui('typing-hint').textContent = voice
+    ? 'Speak normally instead of singing. The result shows which words were understood; it is not a pronunciation grade.'
+    : typing
     ? 'Type the lyric to advance. Spaces, punctuation, and capitalization are optional.'
     : 'Spaces, punctuation, and capitalization are optional.';
   ui('answer-form').hidden = finished;
   ui('listen').hidden = finished;
-  ui('reveal').hidden = finished || typing;
-  ui('next').hidden = true;
+  ui('reveal').hidden = finished || typing || voice;
+  ui('record').hidden = finished || !voice;
+  ui('next').hidden = finished || !voice;
   ui('feedback').classList.remove('sr-only');
-  ui('feedback').textContent = '';
+  ui('feedback').textContent = voice && index === 0 ? 'Listen to the line, then record yourself saying it.' : '';
   ui('progress').textContent = finished
-    ? `Practice complete · ${correct}/${lines.length} lines correct`
+    ? `Practice complete · ${scoreText()}`
     : `Line ${index + 1} of ${lines.length}`;
   updateListen();
   if (finished) {
     stopPlayback();
-    ui('completion-score').textContent = `${correct} of ${lines.length} lines correct`;
+    ui('completion-score').textContent = scoreText();
     ui('completion-actions').hidden = true;
     showStage('completion', 'completion-heading');
     const revealActions = () => {
@@ -109,7 +136,9 @@ function renderLine() {
     else completionTimer = setTimeout(revealActions, 700);
     return;
   }
-  if (typing) {
+  if (voice) {
+    renderSpoken(lines[index].text);
+  } else if (typing) {
     exercise = { expected: lines[index].text };
     renderTyping(exercise.expected);
   } else {
@@ -122,7 +151,7 @@ function renderLine() {
   const nextAction = index === lines.length - 1 ? 'See result' : 'Next line';
   ui('next').setAttribute('aria-label', nextAction);
   ui('next').setAttribute('title', nextAction);
-  markCursor(typing ? typingLetters : slotGroups.flat(), 0);
+  if (!voice) markCursor(typing ? typingLetters : slotGroups.flat(), 0);
 }
 
 function markCursor(slots, position) {
@@ -286,7 +315,7 @@ function setSource(newLines, newId, mediaFile = null) {
   ready = false;
   songId = newId;
   lines = newLines;
-  index = correct = 0;
+  resetScore();
   exportLrc = '';
   ui('download').hidden = true;
   ui('edit-draft').hidden = true;
@@ -395,6 +424,7 @@ function playLine(continueFromPrevious = false) {
   }
 }
 ui('listen').addEventListener('click', () => {
+  if (takeUrl) ui('take').pause();
   playLine();
   if (songTyping() && !answered) ui('answer').focus();
 });
@@ -453,23 +483,140 @@ function advanceLine() {
   renderLine();
   if (index === lines.length || (!songId && !localPlayer)) stopPlayback();
   else playLine(true);
-  if (index < lines.length) ui('answer').focus();
+  if (index < lines.length) ui(speaking() ? 'record' : 'answer').focus();
 }
 ui('next').addEventListener('click', advanceLine);
 ui('restart').addEventListener('click', () => {
-  index = correct = 0;
+  resetScore();
   renderLine();
-  showStage('practice', 'answer');
+  showStage('practice', speaking() ? 'record' : 'answer');
 });
-ui('level').addEventListener('change', () => {
+for (const id of ['level', 'mode']) {
+  ui(id).addEventListener('change', () => {
+    stopPlayback();
+    resetScore();
+    renderLine();
+  });
+}
+
+function setRecordState(state) {
+  recordState = state;
+  const button = ui('record');
+  const label = state === 'recording' ? 'Stop recording' : state === 'checking' ? 'Checking your recording' : 'Record yourself';
+  button.setAttribute('data-state', state);
+  button.setAttribute('aria-label', label);
+  button.setAttribute('title', label);
+  // The button is not disabled while it is busy, so keyboard users keep their place.
+  button.setAttribute('aria-busy', String(state === 'starting' || state === 'checking'));
+  updateListen();
+}
+
+function clearTake() {
+  ui('play-take').hidden = true;
+  if (!takeUrl) return;
+  ui('take').pause();
+  ui('take').removeAttribute('src');
+  URL.revokeObjectURL(takeUrl);
+  takeUrl = undefined;
+}
+
+function cancelSpeech() {
+  clearTimeout(recordingTimer);
+  speechController?.abort();
+  speechController = undefined;
+  recording?.cancel();
+  recording = undefined;
+  clearTake();
+  if (recordState !== 'idle') setRecordState('idle');
+}
+
+async function beginRecording() {
   stopPlayback();
-  index = correct = 0;
-  renderLine();
+  cancelSpeech();
+  const controller = speechController = new AbortController();
+  setRecordState('starting');
+  ui('feedback').textContent = '';
+  try {
+    const started = await startRecording();
+    if (controller.signal.aborted) return started.cancel();
+    recording = started;
+    setRecordState('recording');
+    renderSpoken(lines[index].text);
+    ui('feedback').textContent = 'Recording… Select Stop when you finish the line.';
+    recordingTimer = setTimeout(finishRecording, MAX_RECORDING_MS);
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    setRecordState('idle');
+    ui('feedback').textContent = error.message;
+  }
+}
+
+async function finishRecording() {
+  if (recordState !== 'recording') return;
+  clearTimeout(recordingTimer);
+  const { signal } = speechController;
+  const active = recording;
+  recording = undefined;
+  setRecordState('checking');
+  ui('feedback').textContent = 'Checking your recording…';
+  try {
+    const audio = await active.stop();
+    if (signal.aborted) return;
+    takeUrl = URL.createObjectURL(audio);
+    ui('take').src = takeUrl;
+    ui('play-take').hidden = false;
+    const { text } = await requestJson('/api/speech', 'application/octet-stream', audio, signal);
+    if (!signal.aborted) showSpeechResult(text);
+  } catch (error) {
+    if (!signal.aborted) ui('feedback').textContent = error.message;
+  } finally {
+    if (!signal.aborted) setRecordState('idle');
+  }
+}
+
+function showSpeechResult(heard) {
+  if (!answerLetters(heard).length) {
+    ui('feedback').textContent = 'No words were heard. Check your microphone and try again.';
+    return;
+  }
+  const { words, right, total } = compareSpeech(heard, lines[index].text);
+  understoodWords[index] = Math.max(understoodWords[index] ?? 0, right);
+  renderSpoken(lines[index].text, words);
+  const missed = words.filter(({ understood }) => !understood)
+    .map(({ text, heard: other }) => other ? `“${text}” sounded like “${other}”` : `“${text}” was not heard`);
+  ui('feedback').textContent = [
+    missed.length ? `${right} of ${total} words understood.` : total === 1 ? 'Understood!' : `All ${total} words understood!`,
+    ...missed,
+  ].join('\n');
+}
+
+function renderSpoken(text, words = []) {
+  const prompt = resetPrompt();
+  const line = text.normalize('NFC');
+  let cursor = 0;
+  for (const { text: word, start, understood } of words) {
+    if (start > cursor) prompt.append(line.slice(cursor, start));
+    const item = document.createElement('span');
+    item.className = `spoken-word ${understood ? 'is-match' : 'is-mismatch'}`;
+    item.textContent = word;
+    prompt.append(item);
+    cursor = start + word.length;
+  }
+  if (cursor < line.length) prompt.append(line.slice(cursor));
+  ui('prompt-description').textContent = line;
+}
+
+ui('record').addEventListener('click', () => {
+  if (recordState === 'recording') return finishRecording();
+  if (recordState === 'idle') return beginRecording();
 });
-ui('mode').addEventListener('change', () => {
+ui('play-take').addEventListener('click', () => {
   stopPlayback();
-  index = correct = 0;
-  renderLine();
+  const take = ui('take');
+  take.currentTime = 0;
+  take.play().catch((error) => {
+    if (error.name !== 'AbortError') ui('playback-status').textContent = 'This browser could not play your recording.';
+  });
 });
 
 ui('url').addEventListener('invalid', () => closeOptions('source-options'));

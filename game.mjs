@@ -97,6 +97,73 @@ for (const [short, ...long] of [
   for (const expansion of long) pair(short, expansion);
 }
 
+const joinLetters = (words) => answerLetters(words.join('')).join('').toLowerCase();
+
+// Words that sound the same, and numbers the transcript may write as digits.
+const soundAlikes = new Map([
+  'to too two 2', 'for four 4', 'one won 1', 'eight ate 8', "your you're", "their there they're", "its it's",
+  "whose who's", 'know no', 'knew new', 'right write', 'hear here', 'see sea', 'by buy bye', 'son sun',
+  'our hour', 'wait weight', 'through threw', 'blue blew', 'night knight', 'whole hole', 'would wood',
+  'wear where', 'way weigh', 'week weak', 'break brake', 'dear deer', 'red read', 'rain reign', 'ok okay',
+  'zero 0', 'three 3', 'five 5', 'six 6', 'seven 7', 'nine 9', 'ten 10', 'eleven 11', 'twelve 12',
+].flatMap((group) => group.split(' ').map((word) => [joinLetters([word]), group])));
+
+function soundsSame(expected, heard) {
+  const [a, b] = [joinLetters(expected), joinLetters(heard)];
+  if (a === b) return true;
+  if (expected.length === 1 && heard.length === 1 && soundAlikes.has(a) && soundAlikes.get(a) === soundAlikes.get(b)) return true;
+  const key = expected.join(' ').toLowerCase().replaceAll('’', "'");
+  return (contractions.get(key) ?? []).some((spelling) => joinLetters(spelling) === b);
+}
+
+/**
+ * Compare a transcript of the player's voice with the lyric. Returns every lyric word with its
+ * position in the text, whether it was understood, and what was heard in its place.
+ */
+export function compareSpeech(heard, expected) {
+  const text = expected.normalize('NFC');
+  const tokens = [...text.matchAll(wordPattern)].map(({ 0: word, index }) => ({
+    text: word,
+    start: index,
+    // Lyrics often write "walkin'" for "walking".
+    spoken: /in$/i.test(word) && /['’]/.test(text[index + word.length] ?? '') ? `${word}g` : word,
+  }));
+  const said = heard.normalize('NFC').match(wordPattern) ?? [];
+  const memo = new Map();
+  function read(i, j) {
+    if (i === tokens.length) return { cost: said.length - j };
+    const key = `${i}:${j}`;
+    if (memo.has(key)) return memo.get(key);
+    let best = { cost: Infinity };
+    const consider = (size, used, cost, understood) => {
+      const next = read(i + size, j + used);
+      if (cost + next.cost < best.cost) best = { cost: cost + next.cost, size, used, understood, next };
+    };
+    for (const [size, used] of [[1, 1], [1, 2], [2, 1], [2, 2]]) {
+      if (i + size > tokens.length || j + used > said.length) continue;
+      const group = tokens.slice(i, i + size).map(({ spoken }) => spoken);
+      if (soundsSame(group, said.slice(j, j + used))) consider(size, used, 0, true);
+    }
+    if (j < said.length) {
+      consider(1, 1, 1, false);
+      consider(0, 1, 1, false);
+    }
+    consider(1, 0, 1, false);
+    memo.set(key, best);
+    return best;
+  }
+
+  const words = [];
+  let position = 0;
+  for (let step = read(0, 0); step.next; step = step.next) {
+    for (const { text: word, start } of tokens.slice(words.length, words.length + step.size)) {
+      words.push({ text: word, start, understood: step.understood, heard: step.understood || !step.used ? '' : said[position] });
+    }
+    position += step.used;
+  }
+  return { words, right: words.filter(({ understood }) => understood).length, total: words.length };
+}
+
 const sameLetter = (a, b) => a?.toLowerCase() === b?.toLowerCase();
 const startsWith = (letters, start, part) => part.every((letter, i) => sameLetter(letters[start + i], letter));
 const differences = (a, b) => Array.from({ length: Math.max(a.length, b.length) })

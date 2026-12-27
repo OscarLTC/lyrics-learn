@@ -125,6 +125,11 @@ body:has(#practice:not([hidden])) .site-header { padding-block: .5rem; }
 .select-field { position: relative; }
 .select-field::after { position: absolute; inset-inline-end: .8rem; bottom: 1.12rem; width: .35rem; height: .35rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; content: ""; }
 .playback-controls { display: flex; justify-content: center; gap: .45rem; margin-top: .25rem; }
+.playback-controls:has(#record:not([hidden])) #listen { background: var(--inset); border-color: var(--border); color: var(--text); }
+#record .stop-icon, #record[data-state="recording"] .mic-icon { display: none; }
+#record[data-state="recording"] .stop-icon { display: block; }
+#record[data-state="recording"], #record[data-state="recording"]:hover { background: var(--negative); color: var(--page); }
+#record[aria-busy="true"] { opacity: .6; cursor: progress; }
 .typing-area { position: relative; margin-top: clamp(.3rem, 2dvh, 1rem); }
 .typing-area input { position: absolute; z-index: 2; inset: 0; height: 100%; opacity: 0; cursor: text; outline: none; }
 .typing-area:focus-within [data-cursor] { position: relative; }
@@ -151,8 +156,8 @@ body:has(#practice:not([hidden])) .site-header { padding-block: .5rem; }
   position: relative;
   z-index: 1;
 }
-.typing-letter.is-match { color: var(--positive); }
-.typing-letter.is-mismatch { color: var(--negative); text-decoration: underline wavy; text-underline-offset: .15em; }
+.typing-letter.is-match, .spoken-word.is-match { color: var(--positive); }
+.typing-letter.is-mismatch, .spoken-word.is-mismatch { color: var(--negative); text-decoration: underline wavy; text-underline-offset: .15em; }
 @media (prefers-reduced-motion: no-preference) {
   .typing-area:has(.prompt.is-correct)::after { animation: correct-glow 500ms ease-out; }
 }
