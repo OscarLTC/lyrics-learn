@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId } from './game.mjs';
+import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId, compareSpeech } from './game.mjs';
 
 test('sorts LRC timestamps and preserves repeated lines', () => {
   assert.deepEqual(parseLrc('[ar:Example]\n[00:10.50][00:20.5] Again\n[00:02] First'), [
@@ -101,4 +101,27 @@ test('does not flag a long form that is still being typed', () => {
   assert.equal(partial.complete, false);
   assert.ok(partial.slots.every((slot) => slot.correct));
   assert.equal(checkAnswer('hear youx', 'hear you').extra, 1);
+});
+
+test('compares speech by word and reports what was heard instead', () => {
+  const result = compareSpeech('I count to tree before I sing.', 'I count to three, before I sing');
+  assert.deepEqual([result.right, result.total], [6, 7]);
+  assert.deepEqual(result.words[3], { text: 'three', start: 11, understood: false, heard: 'tree' });
+  const missing = compareSpeech('hold hand', 'Hold your hand');
+  assert.deepEqual(missing.words.map(({ understood }) => understood), [true, false, true]);
+  assert.equal(missing.words[1].heard, '');
+  assert.equal(compareSpeech('well hold your hand please', 'Hold your hand').right, 3);
+  assert.deepEqual([compareSpeech('', 'Hold on').right, compareSpeech('', 'Hold on').total], [0, 2]);
+});
+
+test('speech accepts contractions, digits, dropped g and words that sound the same', () => {
+  for (const [heard, lyric] of [
+    ['I am going to stay', "I'm gonna stay"], ["I'm gonna stay", 'I am going to stay'], ['count to 3', 'Count to three'],
+    ['walking home', "Walkin' home"], ['they are over their', "They're over there"], ['everyday', 'every day'],
+  ]) {
+    const { right, total } = compareSpeech(heard, lyric);
+    assert.equal(right, total, `${heard} / ${lyric}`);
+  }
+  assert.equal(compareSpeech('sing', 'sin').right, 0);
+  assert.equal(compareSpeech('sheep', 'ship').right, 0);
 });

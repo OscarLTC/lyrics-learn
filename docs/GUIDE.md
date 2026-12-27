@@ -46,7 +46,15 @@ For LRC input, each timestamp marks a line's start and the preceding line's end.
 
 Type the missing letters in order. Spaces, punctuation, and capitalization do not affect scoring. Contractions and their long forms are interchangeable, such as "I am" for "I'm" or "going to" for "gonna"; the blanks then show the spelling used in the lyric. Other spelling mistakes still count. Answers are checked word by word, so once you type a space, a missing or extra letter does not affect the words after it. Practice keeps the letters you actually type visible, so incorrect input can be reviewed and corrected without replacing it with the expected answer. Browser spellcheck, browser autocorrection and automatic capitalization are disabled for the exercise input. This is separate from automatic transcript correction before practice. A correct answer advances to the next line without changing difficulty. Easy hides one word, Medium hides roughly half, and Hard hides every word. You can edit or replay without penalty, or choose **Show answer** to skip a line. Changing difficulty starts a new round.
 
-In both practice modes, an early correct answer keeps the current line playing and advances naturally when the cue ends, without skipping the remaining audio. If the answer is not yet correct at that point, playback pauses until you get it right. Adjacent lines reuse the current position. **Play line** replays from the selected line's start.
+In Missing words and Song typing, an early correct answer keeps the current line playing and advances naturally when the cue ends, without skipping the remaining audio. If the answer is not yet correct at that point, playback pauses until you get it right. Adjacent lines reuse the current position. **Play line** replays from the selected line's start.
+
+## Speaking practice
+
+Open **Practice options** and set **Practice mode** to **Say the line**. Play the line, select the microphone button, say the lyric and select it again to stop. Speak normally instead of singing, and keep each recording under 18 seconds. The words that were understood turn green, and the rest show what was heard in their place. Use **Play my recording** and **Play line** to compare your voice with the original, record again as often as you like, or select **Next line** at any time. The final score adds up your best attempt at each line.
+
+The result tells you whether the words were understood; it is not a pronunciation grade. The Whisper model can guess the right word from context when a sound was wrong, and it can also mishear a word you said well. Contractions, digits, dropped endings such as "walkin'" and common words that sound the same are accepted.
+
+Recordings are sent only to the app server, transcribed in memory with the same local model, and never saved. The browser asks for microphone access and allows it only on `localhost` or over HTTPS.
 
 ## Tests
 

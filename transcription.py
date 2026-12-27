@@ -9,6 +9,7 @@ from threading import Lock
 DEFAULT_MODEL = os.environ.get("LYRICS_WHISPER_MODEL", "base.en")
 MODEL_PATH = Path(__file__).resolve().parent / "models" / DEFAULT_MODEL
 MAX_DURATION = 600
+MAX_SPEECH_SECONDS = 20
 # Each extra worker lets one more recording run at the same time, at the cost of memory.
 MAX_TRANSCRIPTIONS = max(1, int(os.environ.get("LYRICS_MAX_TRANSCRIPTIONS") or 2))
 _model = None
@@ -102,3 +103,20 @@ def transcribe_media(path):
     return [
         cue for segment in segments for cue in segment_cues(segment)
     ]
+
+
+def transcribe_speech(source):
+    """Return the words heard in a short microphone recording, or an empty string."""
+    model = get_model()
+    from faster_whisper.audio import decode_audio
+
+    audio = decode_audio(source, sampling_rate=16000)
+    if len(audio) < 0.3 * 16000:
+        raise ValueError("That recording was too short. Record the whole line.")
+    if len(audio) > MAX_SPEECH_SECONDS * 16000:
+        raise ValueError(f"Keep each recording under {MAX_SPEECH_SECONDS} seconds.")
+    # The voice filter stops the model from inventing words when nobody speaks. The lyric is never
+    # passed as a hint, because the model would then report words that were not said.
+    segments, _ = model.transcribe(audio, language="en", beam_size=3, condition_on_previous_text=False,
+                                   vad_filter=True)
+    return " ".join(segment.text.strip() for segment in segments)

@@ -351,6 +351,77 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     get('choose-song').emit('click');
   });
 
+  await t.test('speaking records a line, shows understood words, and discards a recording when the line changes', async () => {
+    const tracks = [];
+    const uploads = [];
+    let heard = 'take a bread and start again';
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: {
+      getUserMedia: async () => {
+        const track = { stopped: false, stop() { this.stopped = true; } };
+        tracks.push(track);
+        return { getTracks: () => [track] };
+      },
+    } } });
+    globalThis.MediaRecorder = class extends EventTarget {
+      state = 'inactive';
+      mimeType = 'audio/webm';
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(['voice']) }));
+        this.dispatchEvent(new Event('stop'));
+      }
+    };
+    Object.assign(get('take'), { pause() {} });
+    t.mock.method(globalThis, 'fetch', async (path, { body }) => {
+      assert.equal(path, '/api/speech');
+      uploads.push(await body.text());
+      return Response.json({ text: heard });
+    });
+    const record = () => get('record').emit('click');
+
+    get('demo').emit('click');
+    get('mode').value = 'speaking';
+    get('mode').emit('change');
+    assert.equal(get('answer').hidden, true);
+    assert.equal(get('record').hidden, false);
+    assert.equal(get('next').hidden, false);
+    assert.equal(get('reveal').hidden, true);
+
+    await record();
+    assert.equal(get('record').attributes.get('data-state'), 'recording');
+    await record();
+    assert.deepEqual(uploads, ['voice']);
+    assert.equal(tracks[0].stopped, true);
+    assert.equal(get('feedback').textContent, '5 of 6 words understood.\n“breath” sounded like “bread”');
+    assert.equal(prompt.children.find((item) => item.textContent === 'breath').className, 'spoken-word is-mismatch');
+    assert.equal(get('play-take').hidden, false);
+    assert.equal(get('record').attributes.get('data-state'), 'idle');
+
+    heard = '';
+    await record();
+    await record();
+    assert.match(get('feedback').textContent, /No words were heard/);
+
+    get('next').emit('click');
+    assert.equal(get('progress').textContent, 'Line 2 of 4');
+    assert.equal(get('play-take').hidden, true);
+    await record();
+    get('next').emit('click');
+    assert.equal(tracks.at(-1).stopped, true);
+    assert.equal(get('record').attributes.get('data-state'), 'idle');
+    assert.equal(uploads.length, 2);
+
+    get('next').emit('click');
+    get('next').emit('click');
+    assert.equal(get('completion-score').textContent, '5 of 25 words understood');
+    get('mode').value = 'missing';
+    get('mode').emit('change');
+    get('choose-song').emit('click');
+    delete globalThis.navigator;
+    delete globalThis.MediaRecorder;
+  });
+
   await t.test('progress eases only to confirmed targets and cancellation stops completion', async () => {
     let now = 0;
     let sequence = 0;
