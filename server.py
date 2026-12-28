@@ -2,7 +2,7 @@
 
 import json
 import os
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from automatic_reference import CORRECTION_VERSION, correct
 from pipeline_jobs import Jobs
 import re
@@ -227,6 +227,7 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        self.path, _, query = self.path.partition("?")
         if self.path not in {"/api/jobs", "/api/captions", "/api/transcribe", "/api/speech", "/api/transcribe-youtube", "/api/save-lyrics", "/api/align-lyrics"}:
             return self.reply(404, {"error": "Not found."})
         host = self.headers.get("Host", "").lower()
@@ -239,7 +240,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/api/transcribe":
             return self.handle_transcription()
         if self.path == "/api/speech":
-            return self.handle_speech()
+            return self.handle_speech(parse_qs(query).get("lyric", [""])[0][:400])
         if self.headers.get_content_type() != "application/json":
             return self.reply(415, {"error": "Send the video ID as JSON."})
         try:
@@ -333,7 +334,7 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception:
             self.reply(422, {"error": "Could not align the lyrics with this recording."})
 
-    def handle_speech(self):
+    def handle_speech(self, lyric):
         """Transcribe one spoken line in memory. The recording is never written to disk."""
         self.close_connection = True
         if self.headers.get_content_type() != "application/octet-stream":
@@ -350,7 +351,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not SPEECH_SLOTS.acquire(timeout=SPEECH_WAIT):
             return self.reply(429, {"error": "Other recordings are being checked. Try again shortly."})
         try:
-            text = transcribe_speech(BytesIO(recording))
+            result = transcribe_speech(BytesIO(recording), lyric)
         except TranscriptionSetupError as error:
             return self.reply(503, {"error": str(error)})
         except ValueError as error:
@@ -359,7 +360,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(422, {"error": "Could not read the recording. Try again."})
         finally:
             SPEECH_SLOTS.release()
-        self.reply(200, {"text": text})
+        self.reply(200, result)
 
     def handle_transcription(self, video_id=None):
         self.close_connection = True
