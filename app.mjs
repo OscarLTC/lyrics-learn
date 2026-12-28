@@ -568,8 +568,9 @@ async function finishRecording() {
     takeUrl = URL.createObjectURL(audio);
     ui('take').src = takeUrl;
     ui('play-take').hidden = false;
-    const { text } = await requestJson('/api/speech', 'application/octet-stream', audio, signal);
-    if (!signal.aborted) showSpeechResult(text);
+    const query = new URLSearchParams({ lyric: lines[index].text });
+    const { text, hinted } = await requestJson(`/api/speech?${query}`, 'application/octet-stream', audio, signal);
+    if (!signal.aborted) showSpeechResult(text, hinted);
   } catch (error) {
     if (!signal.aborted) ui('feedback').textContent = error.message;
   } finally {
@@ -577,18 +578,25 @@ async function finishRecording() {
   }
 }
 
-function showSpeechResult(heard) {
+function showSpeechResult(heard, hinted) {
   if (!answerLetters(heard).length) {
     ui('feedback').textContent = 'No words were heard. Check your microphone and try again.';
     return;
   }
-  const { words, right, total } = compareSpeech(heard, lines[index].text);
+  // A word heard only when the lyric is known was close enough to count, but is worth another try.
+  const forgiving = compareSpeech(hinted, lines[index].text).words;
+  const words = compareSpeech(heard, lines[index].text).words
+    .map((word, position) => ({ ...word, close: !word.understood && forgiving[position].understood }));
+  const total = words.length;
+  const right = words.filter(({ understood, close }) => understood || close).length;
   understoodWords[index] = Math.max(understoodWords[index] ?? 0, right);
   renderSpoken(lines[index].text, words);
   const missed = words.filter(({ understood }) => !understood)
-    .map(({ text, heard: other }) => other ? `“${text}” sounded like “${other}”` : `“${text}” was not heard`);
+    .map(({ text, heard: other, close }) => close
+      ? `Almost: “${text}” ${other ? `sounded a bit like “${other}”` : 'was hard to hear'}`
+      : other ? `“${text}” sounded like “${other}”` : `“${text}” was not heard`);
   ui('feedback').textContent = [
-    missed.length ? `${right} of ${total} words understood.` : total === 1 ? 'Understood!' : `All ${total} words understood!`,
+    right < total ? `${right} of ${total} words understood.` : total === 1 ? 'Understood!' : `All ${total} words understood!`,
     ...missed,
   ].join('\n');
 }
@@ -597,10 +605,10 @@ function renderSpoken(text, words = []) {
   const prompt = resetPrompt();
   const line = text.normalize('NFC');
   let cursor = 0;
-  for (const { text: word, start, understood } of words) {
+  for (const { text: word, start, understood, close } of words) {
     if (start > cursor) prompt.append(line.slice(cursor, start));
     const item = document.createElement('span');
-    item.className = `spoken-word ${understood ? 'is-match' : 'is-mismatch'}`;
+    item.className = `spoken-word ${understood ? 'is-match' : close ? 'is-close' : 'is-mismatch'}`;
     item.textContent = word;
     prompt.append(item);
     cursor = start + word.length;

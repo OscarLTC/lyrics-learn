@@ -159,18 +159,19 @@ class CaptionsTest(unittest.TestCase):
             thread.start()
             port = server.server_port
 
-            def send(body, content_type="application/octet-stream", origin=f"http://{HOST}:{port}"):
+            def send(body, content_type="application/octet-stream", path="/api/speech", origin=f"http://{HOST}:{port}"):
                 connection = HTTPConnection(HOST, port, timeout=3)
                 try:
-                    connection.request("POST", "/api/speech", body, {"Origin": origin, "Content-Type": content_type})
+                    connection.request("POST", path, body, {"Origin": origin, "Content-Type": content_type})
                     with connection.getresponse() as response:
                         return response.status, json.load(response)
                 finally:
                     connection.close()
 
             try:
-                with patch("server.transcribe_speech", side_effect=lambda source: source.read().decode()) as speech:
-                    self.assertEqual(send(b"hold your hand"), (200, {"text": "hold your hand"}))
+                with patch("server.transcribe_speech", side_effect=lambda source, lyric: {"text": source.read().decode(), "hinted": lyric}) as speech:
+                    self.assertEqual(send(b"hold your hand", path="/api/speech?lyric=Hold%20it"),
+                                     (200, {"text": "hold your hand", "hinted": "Hold it"}))
                     self.assertEqual(send(b"")[0], 413)
                     self.assertEqual(send(b"voice", content_type="text/plain")[0], 415)
                     self.assertEqual(send(b"voice", origin="http://example.test")[0], 403)

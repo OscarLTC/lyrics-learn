@@ -355,6 +355,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     const tracks = [];
     const uploads = [];
     let heard = 'take a bread and start again';
+    let hinted = heard;
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: {
       getUserMedia: async () => {
         const track = { stopped: false, stop() { this.stopped = true; } };
@@ -374,9 +375,9 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     };
     Object.assign(get('take'), { pause() {} });
     t.mock.method(globalThis, 'fetch', async (path, { body }) => {
-      assert.equal(path, '/api/speech');
+      assert.match(path, /^\/api\/speech\?lyric=\w+/);
       uploads.push(await body.text());
-      return Response.json({ text: heard });
+      return Response.json({ text: heard, hinted });
     });
     const record = () => get('record').emit('click');
 
@@ -398,7 +399,15 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     assert.equal(get('play-take').hidden, false);
     assert.equal(get('record').attributes.get('data-state'), 'idle');
 
-    heard = '';
+    heard = 'take a bread and start a gate';
+    hinted = 'take a breath and start a gate';
+    await record();
+    await record();
+    assert.equal(get('feedback').textContent,
+      '5 of 6 words understood.\nAlmost: “breath” sounded a bit like “bread”\n“again” sounded like “a”');
+    assert.equal(prompt.children.find((item) => item.textContent === 'breath').className, 'spoken-word is-close');
+
+    heard = hinted = '';
     await record();
     await record();
     assert.match(get('feedback').textContent, /No words were heard/);
@@ -410,7 +419,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     get('next').emit('click');
     assert.equal(tracks.at(-1).stopped, true);
     assert.equal(get('record').attributes.get('data-state'), 'idle');
-    assert.equal(uploads.length, 2);
+    assert.equal(uploads.length, 3);
 
     get('next').emit('click');
     get('next').emit('click');

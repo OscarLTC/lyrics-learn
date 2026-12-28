@@ -105,8 +105,12 @@ def transcribe_media(path):
     ]
 
 
-def transcribe_speech(source):
-    """Return the words heard in a short microphone recording, or an empty string."""
+def transcribe_speech(source, lyric=""):
+    """Transcribe a short microphone recording without help, then with the lyric as a hint.
+
+    The first text shows what a listener would hear. The second is more forgiving: it finds words that
+    were close to the lyric, but would also hide real mistakes if it were used alone.
+    """
     model = get_model()
     from faster_whisper.audio import decode_audio
 
@@ -115,8 +119,16 @@ def transcribe_speech(source):
         raise ValueError("That recording was too short. Record the whole line.")
     if len(audio) > MAX_SPEECH_SECONDS * 16000:
         raise ValueError(f"Keep each recording under {MAX_SPEECH_SECONDS} seconds.")
-    # The voice filter stops the model from inventing words when nobody speaks. The lyric is never
-    # passed as a hint, because the model would then report words that were not said.
-    segments, _ = model.transcribe(audio, language="en", beam_size=3, condition_on_previous_text=False,
-                                   vad_filter=True)
-    return " ".join(segment.text.strip() for segment in segments)
+
+    def listen(hint=None):
+        # The voice filter stops the model from inventing words when nobody speaks.
+        segments, _ = model.transcribe(audio, language="en", beam_size=3, condition_on_previous_text=False,
+                                       vad_filter=True, initial_prompt=hint)
+        return " ".join(segment.text.strip() for segment in segments)
+
+    def letters(text):
+        return "".join(filter(str.isalnum, text.casefold()))
+
+    text = listen()
+    needs_hint = lyric and text and letters(text) != letters(lyric)
+    return {"text": text, "hinted": listen(lyric) if needs_hint else text}
