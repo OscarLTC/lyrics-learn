@@ -116,6 +116,18 @@ function soundsSame(expected, heard) {
   return (contractions.get(key) ?? []).some((spelling) => joinLetters(spelling) === b);
 }
 
+/**
+ * Compare how long a line took to say with how long it lasts in the song. Empty when either time is
+ * unknown.
+ */
+export function paceText(songSeconds, spokenSeconds) {
+  if (!(songSeconds > 0) || !(spokenSeconds > 0)) return '';
+  const pace = Math.round((songSeconds / spokenSeconds) * 20) / 20;
+  const times = `you took ${spokenSeconds.toFixed(1)} s, the song takes ${songSeconds.toFixed(1)} s`;
+  return pace >= 0.95 && pace <= 1.05 ? `Pace: right on the song's speed (${times}).`
+    : `Pace: ${pace}× the song's speed (${times}).`;
+}
+
 /** Replace the letters of each word with blanks, keeping its first letter on request. */
 export function maskLyric(text, keepFirst = false) {
   return text.normalize('NFC').replace(wordPattern, (word) => {

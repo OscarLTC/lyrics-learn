@@ -28,7 +28,7 @@ Lyric Lane turns any song or spoken clip into a listening exercise. It plays one
 ## 02 / Features
 
 - **Dictation game.** Easy, Medium and Hard modes hide one word, about half the words, or every word. Scoring ignores spaces, punctuation and capitalization, and accepts contractions and their long forms ("I am" for "I'm").
-- **Speaking practice.** Record yourself saying each line and see which words were understood. Show only the first letters, or hide the lyric, to say it from memory, and record several lines at once to build up to a whole verse. The app remembers which lines you have learned, so you can practice only the rest. Your voice is transcribed on your server and never saved.
+- **Speaking practice.** Record yourself saying each line and see which words were understood and how your pace compares with the song. Select a word to hear it. Show only the first letters, or hide the lyric, to say it from memory, and record several lines at once to build up to a whole verse. The app remembers which lines you have learned, so you can practice only the rest. Your voice is transcribed on your server and never saved.
 - **Sections, speed and repeat.** Practice a few lines at a time, slow the song down to 0.5× or 0.75×, and repeat a line or the whole section until it sticks.
 - **Local transcription.** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) runs on the CPU, so your audio is not sent to another service. Two recordings can run at once and the rest wait in line.
 - **YouTube practice.** Paste a link and a background job fetches the audio, transcribes it and lines it up with reference lyrics from LRCLIB.

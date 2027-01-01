@@ -468,7 +468,27 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     await record();
     assert.deepEqual(uploads, ['voice']);
     assert.equal(tracks[0].stopped, true);
-    assert.equal(get('feedback').textContent, '5 of 6 words understood.\n“breath” sounded like “bread”');
+    assert.equal(get('feedback').textContent, '5 of 6 words understood.\n“breath” sounded like “bread”\nSelect a word in the lyric to hear it.');
+    const said = [];
+    window.speechSynthesis = { cancel() {}, speak: ({ text, rate }) => said.push([text, rate]) };
+    globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    prompt.children.find((item) => item.textContent === 'breath').emit('click');
+    assert.deepEqual(said, [['breath', 0.7]]);
+    const spanish = { lang: 'es-MX' };
+    const english = { lang: 'en-US' };
+    let voices = [spanish];
+    window.speechSynthesis.getVoices = () => voices;
+    window.speechSynthesis.speak = ({ text, voice }) => said.push([text, voice]);
+    prompt.children.find((item) => item.textContent === 'breath').emit('click');
+    assert.equal(said.length, 1);
+    assert.match(get('playback-status').textContent, /no English voice/);
+    voices = [spanish, { lang: 'en-GB' }, english];
+    prompt.children.find((item) => item.textContent === 'breath').emit('click');
+    assert.deepEqual(said.at(-1), ['breath', english]);
+    assert.equal(get('playback-status').textContent, '');
+    delete window.speechSynthesis;
+    delete globalThis.SpeechSynthesisUtterance;
+    assert.equal(get('prompt').attributes.get('aria-hidden'), 'false');
     assert.equal(prompt.children.find((item) => item.textContent === 'breath').className, 'spoken-word is-mismatch');
     assert.equal(get('play-take').hidden, false);
     assert.equal(get('record').attributes.get('data-state'), 'idle');
@@ -478,7 +498,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     await record();
     await record();
     assert.equal(get('feedback').textContent,
-      '5 of 6 words understood.\nAlmost: “breath” sounded a bit like “bread”\n“again” sounded like “a”');
+      '5 of 6 words understood.\nAlmost: “breath” sounded a bit like “bread”\n“again” sounded like “a”\nSelect a word in the lyric to hear it.');
     assert.equal(prompt.children.find((item) => item.textContent === 'breath').className, 'spoken-word is-close');
 
     heard = hinted = '';
@@ -528,7 +548,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     heard = hinted = 'take a breath and start again I left my worries at the floor';
     await record();
     await record();
-    assert.equal(get('feedback').textContent, '12 of 13 words understood.\n“door” sounded like “floor”');
+    assert.equal(get('feedback').textContent, '12 of 13 words understood.\n“door” sounded like “floor”\nSelect a word in the lyric to hear it.');
     get('next').emit('click');
     assert.equal(get('progress').textContent, 'Part 2 of 2');
     get('group').value = 'all';

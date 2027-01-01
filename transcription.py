@@ -105,11 +105,18 @@ def transcribe_media(path):
     ]
 
 
+def spoken_seconds(segments):
+    """Time from the start of the first word to the end of the last one, or None without words."""
+    words = [word for segment in segments for word in segment.words or []]
+    return round(float(words[-1].end - words[0].start), 2) if words else None
+
+
 def transcribe_speech(source, lyric=""):
     """Transcribe a short microphone recording without help, then with the lyric as a hint.
 
     The first text shows what a listener would hear. The second is more forgiving: it finds words that
-    were close to the lyric, but would also hide real mistakes if it were used alone.
+    were close to the lyric, but would also hide real mistakes if it were used alone. `seconds` is how
+    long the speaker took, without the silence before and after.
     """
     model = get_model()
     from faster_whisper.audio import decode_audio
@@ -123,12 +130,13 @@ def transcribe_speech(source, lyric=""):
     def listen(hint=None):
         # The voice filter stops the model from inventing words when nobody speaks.
         segments, _ = model.transcribe(audio, language="en", beam_size=3, condition_on_previous_text=False,
-                                       vad_filter=True, initial_prompt=hint)
-        return " ".join(segment.text.strip() for segment in segments)
+                                       vad_filter=True, initial_prompt=hint, word_timestamps=hint is None)
+        segments = list(segments)
+        return " ".join(segment.text.strip() for segment in segments), spoken_seconds(segments)
 
     def letters(text):
         return "".join(filter(str.isalnum, text.casefold()))
 
-    text = listen()
+    text, seconds = listen()
     needs_hint = lyric and text and letters(text) != letters(lyric)
-    return {"text": text, "hinted": listen(lyric) if needs_hint else text}
+    return {"text": text, "hinted": listen(lyric)[0] if needs_hint else text, "seconds": seconds}
