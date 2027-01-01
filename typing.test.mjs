@@ -448,7 +448,12 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
       }
     };
     Object.assign(get('take'), { pause() {} });
-    t.mock.method(globalThis, 'fetch', async (path, { body }) => {
+    let voice;
+    const wordAudio = Object.assign(get('word-audio'), { plays: 0, play() { this.plays += 1; }, pause() {} });
+    t.mock.method(globalThis, 'fetch', async (path, { body } = {}) => {
+      if (path.startsWith('/api/say?')) {
+        return voice ? Response.json(voice) : Response.json({ error: 'No voice.' }, { status: 503 });
+      }
       assert.match(path, /^\/api\/speech\?lyric=\w+/);
       uploads.push(await body.text());
       return Response.json({ text: heard, hinted });
@@ -472,20 +477,28 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     const said = [];
     window.speechSynthesis = { cancel() {}, speak: ({ text, rate }) => said.push([text, rate]) };
     globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
-    prompt.children.find((item) => item.textContent === 'breath').emit('click');
+    const hear = () => prompt.children.find((item) => item.textContent === 'breath').emit('click');
+    await hear();
     assert.deepEqual(said, [['breath', 0.7]]);
     const spanish = { lang: 'es-MX' };
     const english = { lang: 'en-US' };
     let voices = [spanish];
     window.speechSynthesis.getVoices = () => voices;
     window.speechSynthesis.speak = ({ text, voice }) => said.push([text, voice]);
-    prompt.children.find((item) => item.textContent === 'breath').emit('click');
+    await hear();
     assert.equal(said.length, 1);
     assert.match(get('playback-status').textContent, /no English voice/);
     voices = [spanish, { lang: 'en-GB' }, english];
-    prompt.children.find((item) => item.textContent === 'breath').emit('click');
+    await hear();
     assert.deepEqual(said.at(-1), ['breath', english]);
     assert.equal(get('playback-status').textContent, '');
+    voice = { phonemes: 'bɹˈɛθ', audio: 'UklGRg==' };
+    await hear();
+    assert.equal(said.length, 2);
+    assert.equal(get('playback-status').textContent, '“breath” is said /bɹˈɛθ/');
+    assert.equal(wordAudio.src, 'data:audio/wav;base64,UklGRg==');
+    assert.equal(wordAudio.plays, 1);
+    voice = undefined;
     delete window.speechSynthesis;
     delete globalThis.SpeechSynthesisUtterance;
     assert.equal(get('prompt').attributes.get('aria-hidden'), 'false');

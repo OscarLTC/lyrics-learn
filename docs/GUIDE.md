@@ -62,7 +62,16 @@ These settings are under **Practice options** and work in every practice mode.
 
 Open **Practice options** and set **Practice mode** to **Say the line**. Play the line, select the microphone button, say the lyric and select it again to stop. Speak normally instead of singing, and keep each recording under 18 seconds per line. Green words were understood. Amber words were almost right: the app recognized them only after checking the lyric, so they count but are worth another try. Red words were not understood, and the app shows what it heard in their place. Use **Play my recording** and **Play line** to compare your voice with the original, record again as often as you like, or select **Next line** at any time. The final score adds up your best attempt at each line.
 
-Select any word in the result to hear it said slowly by your browser's English voice. Use it when a word stays red: listen, say it again, and compare with **Play my recording**. This needs an English voice on your device: if there is none, the app says so instead of reading the word with another language's sounds. On Windows, add English (United States) with its text-to-speech feature under **Settings → Time & language → Language & region**, then restart the browser. The spoken demo needs the same voice. The voice says the word alone, which can differ a little from how the singer runs it into the next word.
+Select any word in the result to hear it said slowly and see its sounds in phonetic symbols, such as “through” /θɹˈuː/. The mark ˈ comes before the stressed part of the word. Use this when a word stays red: listen, say it again, and compare with **Play my recording**. The voice says the word alone, which can differ a little from how the singer runs it into the next word.
+
+The voice runs on the app server and needs a one-time setup, in the same Python environment as the server:
+
+```sh
+py -3.11 -m pip install "piper-tts>=1.9,<2"
+py -3.11 -m piper_tts.download_voices --download-dir models/voice-en en_US-lessac-medium
+```
+
+With Docker, build the image with `--build-arg INSTALL_VOICE=1`. Without this voice the app uses your browser's English voice and cannot show the sounds. If your device has no English voice either, the app says so instead of reading the word with another language's sounds. The spoken demo always uses the browser's voice.
 
 When most of the line was understood, the result also shows your pace: the time you took compared with how long the line lasts in the song. A pace of 0.7× means you were slower than the song, so practicing at 0.75× speed is a good next step. The line's length includes any pause before the next line, so a line that ends in a pause reads as slower than it is sung. The pace is not shown for the spoken demo.
 
