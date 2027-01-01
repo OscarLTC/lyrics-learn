@@ -51,6 +51,7 @@ ASSETS = {
     "/captions.mjs",
     "/reference.mjs",
     "/recorder.mjs",
+    "/progress.mjs",
     "/styles.css",
     "/theme.js",
     "/logo.svg",

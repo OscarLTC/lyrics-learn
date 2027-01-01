@@ -66,6 +66,10 @@ To say more at once, set **Lines per recording** to 2, 4 or **Whole section**. P
 
 To learn a song by heart, set **Lyric** in **Practice options** to **First letters** or **Hidden**. The line then shows only the first letter of each word, or only blanks, until your recording has been checked. The result shows the whole lyric with the same colors, and the line is hidden again when you record once more.
 
+The app remembers how each line went the last time you recorded it. A line counts as learned when at least 85% of its words were understood, at the current **Lyric** setting or a harder one, so a line you can say with the lyric hidden is also learned with it shown. The final score shows how many lines of the section you have learned. Set **Lines to practice** to **Only lines not learned yet** to skip the lines you already know; **Try again** then brings back only the ones still missing. Once every line is learned, all of them come back for practice.
+
+This progress is saved in your browser for each YouTube video or file name, not on the server. It stays with that browser and is removed if you clear the site's data. A line that appears more than once in a song, such as a chorus, shares its progress.
+
 The result tells you whether the words were understood; it is not a pronunciation grade. The Whisper model can guess the right word from context when a sound was wrong, and it can also mishear a word you said well. Contractions, digits, dropped endings such as "walkin'" and common words that sound the same are accepted.
 
 Recordings are sent only to the app server, transcribed in memory with the same local model, and never saved. The browser asks for microphone access and allows it only on `localhost` or over HTTPS.
