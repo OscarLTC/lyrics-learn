@@ -29,6 +29,7 @@ Lyric Lane turns any song or spoken clip into a listening exercise. It plays one
 
 - **Dictation game.** Easy, Medium and Hard modes hide one word, about half the words, or every word. Scoring ignores spaces, punctuation and capitalization, and accepts contractions and their long forms ("I am" for "I'm").
 - **Speaking practice.** Record yourself saying each line and see which words were understood. Your voice is transcribed on your server and never saved.
+- **Sections, speed and repeat.** Practice a few lines at a time, slow the song down to 0.5× or 0.75×, and repeat a line or the whole section until it sticks.
 - **Local transcription.** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) runs on the CPU, so your audio is not sent to another service. Two recordings can run at once and the rest wait in line.
 - **YouTube practice.** Paste a link and a background job fetches the audio, transcribes it and lines it up with reference lyrics from LRCLIB.
 - **Lyrics editor.** Review timestamped lines, compare them with reference lyrics, apply fixes and export LRC.

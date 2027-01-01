@@ -92,6 +92,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
   let position = 0;
   let boundaryTick;
   let events;
+  let rate;
   t.mock.method(globalThis, 'setInterval', (callback) => {
     boundaryTick = callback;
     return 0;
@@ -102,6 +103,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     constructor(_, config) { events = config.events; }
     getCurrentTime() { return position; }
     seekTo(time) { calls.push(['seek', time]); position = time; }
+    setPlaybackRate(value) { rate = value; }
     playVideo() { calls.push(['play']); }
     pauseVideo() { calls.push(['pause']); }
     destroy() {}
@@ -171,6 +173,78 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     get('lyrics').value = '[00:05.00] First line\n[00:07.00] Second line\n[00:09.00] Third line\n[00:11.00]';
     await get('song-form').emit('submit', { preventDefault() {}, submitter: { value: 'subtitles' } });
     events.onReady();
+  });
+
+  await t.test('a section limits practice, and speed and repeat change how its lines play', () => {
+    const listen = get('listen');
+    const choose = (id, value) => {
+      get(id).value = value;
+      get(id).emit('change');
+    };
+    assert.deepEqual(get('section-from').children.map((option) => option.textContent),
+      ['1 · First line', '2 · Second line', '3 · Third line']);
+    assert.equal(get('section-to').value, '2');
+    choose('section-from', '1');
+    assert.equal(get('progress').textContent, 'Line 1 of 2 · lines 2–3');
+    choose('section-to', '0');
+    assert.equal(get('section-from').value, '0');
+    assert.equal(get('progress').textContent, 'Line 1 of 1 · line 1');
+    choose('section-to', '2');
+    assert.equal(get('progress').textContent, 'Line 1 of 3');
+    choose('section-from', '1');
+
+    choose('speed', '0.5');
+    assert.equal(rate, 0.5);
+    choose('speed', '0.75');
+    choose('repeat', 'line');
+    listen.emit('click');
+    assert.equal(rate, 0.75);
+    assert.deepEqual(calls.slice(-2), [['seek', 7], ['play']]);
+    assert.equal(listen.attributes.get('data-state'), 'repeating');
+    assert.equal(listen.attributes.get('aria-label'), 'Stop repeating');
+    // The player reports the new position once a seek lands.
+    const playTo = (time) => {
+      position = time - 1;
+      boundaryTick();
+      position = time;
+      boundaryTick();
+    };
+    let start = calls.length;
+    playTo(9.05);
+    assert.deepEqual(calls.slice(start), [['seek', 7], ['play']]);
+    assert.equal(get('progress').textContent, 'Line 1 of 2 · lines 2–3');
+
+    answer.value = 'Second line';
+    answer.emit('input');
+    start = calls.length;
+    playTo(9.05);
+    assert.equal(get('progress').textContent, 'Line 2 of 2 · lines 2–3');
+    assert.deepEqual(calls.slice(start), [['play']]);
+    listen.emit('click');
+    assert.deepEqual(calls.at(-1), ['pause']);
+    assert.equal(listen.attributes.get('data-state'), 'idle');
+    assert.equal(listen.attributes.get('aria-label'), 'Play line');
+
+    choose('mode', 'speaking');
+    assert.equal(get('repeat-section').disabled, false);
+    choose('repeat', 'section');
+    listen.emit('click');
+    playTo(9.05);
+    assert.equal(get('progress').textContent, 'Line 2 of 2 · lines 2–3');
+    start = calls.length;
+    playTo(11.05);
+    assert.equal(get('progress').textContent, 'Line 1 of 2 · lines 2–3');
+    assert.deepEqual(calls.slice(start), [['seek', 7], ['play']]);
+    listen.emit('click');
+    assert.deepEqual(calls.at(-1), ['pause']);
+
+    choose('mode', 'missing');
+    assert.equal(get('repeat-section').disabled, true);
+    assert.equal(get('repeat').value, 'line');
+    choose('repeat', 'off');
+    choose('speed', '1');
+    choose('section-from', '0');
+    assert.equal(get('progress').textContent, 'Line 1 of 3');
   });
 
   await t.test('song typing waits for the cue boundary after a correct early answer without seeking', () => {
