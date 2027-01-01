@@ -1,4 +1,4 @@
-import { answerLetters, checkAnswer, compareSpeech, makeExercise, maskLyric, parseLrc, videoId } from './game.mjs';
+import { answerLetters, checkAnswer, compareSpeech, makeExercise, maskLyric, paceText, parseLrc, videoId } from './game.mjs';
 import { startRecording } from './recorder.mjs';
 import { isLearned, lineResults, loadProgress, recordLine, saveProgress } from './progress.mjs';
 import { captionsToLrc, parseCaptions, phraseCues } from './captions.mjs';
@@ -160,6 +160,8 @@ function renderLine() {
   ui('repeat-section').disabled = !voice;
   if (!voice && ui('repeat').value === 'section') ui('repeat').value = 'line';
   ui('answer').hidden = voice;
+  // Spoken results hold words that can be selected, so the prompt cannot stay hidden from screen readers.
+  ui('prompt').setAttribute('aria-hidden', String(!voice));
   ui('answer-label').textContent = typing ? 'Type the full lyric' : 'Type the missing words';
   ui('typing-hint').textContent = voice
     ? 'Speak normally instead of singing. The result shows which words were understood; it is not a pronunciation grade. To practice from memory, show only the first letters or hide the lyric.'
@@ -513,8 +515,11 @@ function playLine(continueFromPrevious = false) {
     if (!window.speechSynthesis) return;
     status.textContent = '';
     window.speechSynthesis.cancel();
-    const speech = demoSpeech = new SpeechSynthesisUtterance(line.text);
-    speech.lang = 'en-US';
+    const speech = demoSpeech = englishSpeech(line.text);
+    if (!speech) {
+      status.textContent = NO_ENGLISH_VOICE;
+      return updateListen();
+    }
     speech.rate = 0.85 * speed();
     // Some browsers also report the end of a line that was cancelled.
     speech.onend = () => {
@@ -704,8 +709,8 @@ async function finishRecording() {
     ui('take').src = takeUrl;
     ui('play-take').hidden = false;
     const query = new URLSearchParams({ lyric: lines[index].text });
-    const { text, hinted } = await requestJson(`/api/speech?${query}`, 'application/octet-stream', audio, signal);
-    if (!signal.aborted) showSpeechResult(text, hinted);
+    const { text, hinted, seconds } = await requestJson(`/api/speech?${query}`, 'application/octet-stream', audio, signal);
+    if (!signal.aborted) showSpeechResult(text, hinted, seconds);
   } catch (error) {
     if (!signal.aborted) ui('feedback').textContent = error.message;
   } finally {
@@ -713,7 +718,7 @@ async function finishRecording() {
   }
 }
 
-function showSpeechResult(heard, hinted) {
+function showSpeechResult(heard, hinted, seconds) {
   if (!answerLetters(heard).length) {
     ui('feedback').textContent = 'No words were heard. Check your microphone and try again.';
     return;
@@ -735,9 +740,48 @@ function showSpeechResult(heard, hinted) {
       : other ? `“${text}” sounded like “${other}”` : `“${text}” was not heard`);
   ui('feedback').textContent = [
     right < total ? `${right} of ${total} words understood.` : total === 1 ? 'Understood!' : `All ${total} words understood!`,
+    // The time means little when much of the line is missing.
+    ...(right / total >= 0.6 ? [paceText(lines[index].end - lines[index].start, seconds)].filter(Boolean) : []),
     ...missed.slice(0, 6),
     ...(missed.length > 6 ? [`…and ${missed.length - 6} more, marked in the lyric.`] : []),
+    ...(missed.length ? ['Select a word in the lyric to hear it.'] : []),
   ].join('\n');
+}
+
+const NO_ENGLISH_VOICE = 'This device has no English voice, so words would be read with the wrong sounds. '
+  + 'Add English (United States) speech in your system settings, then restart the browser.';
+
+/**
+ * Prepare English speech. Without a voice chosen by hand, a system that only has voices of another
+ * language reads English with that language's sounds. Returns nothing when no English voice exists.
+ */
+function englishSpeech(text) {
+  const voices = window.speechSynthesis.getVoices?.() ?? [];
+  const english = voices.filter(({ lang }) => /^en\b/i.test(lang));
+  // An empty list means the browser has not reported its voices yet, so the language is the only guide.
+  if (voices.length && !english.length) return undefined;
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = 'en-US';
+  const voice = english.find(({ lang }) => /^en[-_]US$/i.test(lang)) ?? english[0];
+  if (voice) speech.voice = voice;
+  return speech;
+}
+// Browsers load their voices after the first request for them.
+window.speechSynthesis?.getVoices?.();
+
+function sayWord(word) {
+  if (!window.speechSynthesis) {
+    ui('playback-status').textContent = 'This browser cannot say words aloud.';
+    return;
+  }
+  stopPlayback();
+  if (takeUrl) ui('take').pause();
+  window.speechSynthesis.cancel();
+  const speech = englishSpeech(word);
+  ui('playback-status').textContent = speech ? '' : NO_ENGLISH_VOICE;
+  if (!speech) return;
+  speech.rate = 0.7;
+  window.speechSynthesis.speak(speech);
 }
 
 function renderSpoken(text, words = []) {
@@ -750,6 +794,7 @@ function renderSpoken(text, words = []) {
     const masked = maskLyric(line, memory === 'first');
     const blanks = document.createElement('span');
     blanks.className = 'masked-lyric';
+    blanks.setAttribute('aria-hidden', 'true');
     blanks.textContent = masked;
     prompt.append(blanks);
     ui('prompt-description').textContent = memory === 'first'
@@ -759,14 +804,18 @@ function renderSpoken(text, words = []) {
   let cursor = 0;
   for (const { text: word, start, understood, close } of words) {
     if (start > cursor) prompt.append(line.slice(cursor, start));
-    const item = document.createElement('span');
+    const item = document.createElement('button');
+    item.type = 'button';
     item.className = `spoken-word ${understood ? 'is-match' : close ? 'is-close' : 'is-mismatch'}`;
     item.textContent = word;
+    item.setAttribute('aria-label', `${word}, ${understood ? 'understood' : close ? 'almost right' : 'not understood'}. Hear it.`);
+    item.setAttribute('title', `Hear “${word}”`);
+    item.addEventListener('click', () => sayWord(word));
     prompt.append(item);
     cursor = start + word.length;
   }
   if (cursor < line.length) prompt.append(line.slice(cursor));
-  ui('prompt-description').textContent = line;
+  ui('prompt-description').textContent = '';
 }
 
 ui('record').addEventListener('click', () => {
