@@ -1,5 +1,6 @@
 import { answerLetters, checkAnswer, compareSpeech, makeExercise, maskLyric, parseLrc, videoId } from './game.mjs';
 import { startRecording } from './recorder.mjs';
+import { isLearned, lineResults, loadProgress, recordLine, saveProgress } from './progress.mjs';
 import { captionsToLrc, parseCaptions, phraseCues } from './captions.mjs';
 import { applyReferenceSuggestion, availableReferences, buildFullReferenceDraft, compareReference, referenceSearchUrl, suggestSongSearch } from './reference.mjs';
 
@@ -16,6 +17,10 @@ let songLines = demo;
 let lines = demo;
 let sectionStart = 0;
 let sectionSize = demo.length;
+let progressKey = 'demo';
+let progress = {};
+// Set when only unlearned lines were asked for and the section has none left.
+let nothingToLearn = false;
 let songId = null;
 let index = 0;
 let correct = 0;
@@ -85,24 +90,35 @@ function stopPlayback() {
 
 const songTyping = () => ui('mode').value === 'typing';
 const speaking = () => ui('mode').value === 'speaking';
+const weakOnly = () => speaking() && ui('focus').value === 'weak';
 const speed = () => Number(ui('speed').value) || 1;
 const repeating = () => ['line', 'section'].includes(ui('repeat').value) && (cueInProgress || Boolean(demoSpeech));
 
 /** Take the chosen section of the song and, when several lines are said at once, join them. */
 function arrangeLines() {
   const from = Number(ui('section-from').value) || 0;
-  const section = songLines.slice(from, Number(ui('section-to').value) + 1);
+  // `at` is the line's place in the song, which tells lines that follow each other from lines that were skipped.
+  const section = songLines.slice(from, Number(ui('section-to').value) + 1).map((line, offset) => ({ ...line, at: from + offset }));
   const group = ui('group').value;
   const size = !speaking() ? 1 : group === 'all' ? section.length : Number(group) || 1;
+  const unlearned = weakOnly() ? section.filter(({ text }) => !isLearned(progress, text, ui('memory').value)) : section;
+  nothingToLearn = !unlearned.length;
+  const chosen = nothingToLearn ? section : unlearned;
   sectionStart = from;
   sectionSize = section.length;
   lines = [];
-  for (let first = 0; first < section.length; first += size) {
-    const part = section.slice(first, first + size);
-    lines.push(part.length === 1 ? part[0] : {
-      start: part[0].start, end: part.at(-1).end, text: part.map(({ text }) => text).join('\n'), count: part.length,
-    });
+  for (const line of chosen) {
+    const part = lines.at(-1);
+    const follows = part && part.at + (part.count ?? 1) === line.at;
+    if (!follows || (part.count ?? 1) >= size) lines.push(line);
+    else lines[lines.length - 1] = { ...part, end: line.end, text: `${part.text}\n${line.text}`, count: (part.count ?? 1) + 1 };
   }
+}
+
+function learnedText() {
+  const section = songLines.slice(sectionStart, sectionStart + sectionSize);
+  const learned = section.filter(({ text }) => isLearned(progress, text, ui('memory').value)).length;
+  return `${learned} of ${section.length} lines learned`;
 }
 
 function resetScore() {
@@ -113,7 +129,7 @@ function resetScore() {
 function scoreText() {
   if (!speaking()) return `${correct} of ${lines.length} lines correct`;
   const total = lines.reduce((sum, { text }) => sum + compareSpeech('', text).total, 0);
-  return `${understoodWords.reduce((sum, right) => sum + (right ?? 0), 0)} of ${total} words understood`;
+  return `${understoodWords.reduce((sum, right) => sum + (right ?? 0), 0)} of ${total} words understood · ${learnedText()}`;
 }
 
 function updateListen() {
@@ -139,6 +155,7 @@ function renderLine() {
   ui('difficulty-field').hidden = typing || voice;
   ui('memory-field').hidden = !voice;
   ui('group-field').hidden = !voice;
+  ui('focus-field').hidden = !voice;
   // Following a whole section needs lines that never wait for an answer.
   ui('repeat-section').disabled = !voice;
   if (!voice && ui('repeat').value === 'section') ui('repeat').value = 'line';
@@ -155,10 +172,12 @@ function renderLine() {
   ui('record').hidden = finished || !voice;
   ui('next').hidden = finished || !voice;
   ui('feedback').classList.remove('sr-only');
-  ui('feedback').textContent = voice && index === 0 ? 'Listen to the line, then record yourself saying it.' : '';
+  ui('feedback').textContent = !voice || index > 0 ? ''
+    : weakOnly() && nothingToLearn ? 'You have learned every line here, so all of them are back for practice.'
+      : 'Listen to the line, then record yourself saying it.';
   ui('progress').textContent = finished
     ? `Practice complete · ${scoreText()}`
-    : `${lines.some(({ count }) => count) ? 'Part' : 'Line'} ${index + 1} of ${lines.length}`
+    : `${lines.some(({ count }) => count) ? 'Part' : 'Line'} ${index + 1} of ${lines.length}${weakOnly() && !nothingToLearn ? ' to learn' : ''}`
       + (sectionSize === songLines.length ? '' : sectionSize === 1 ? ` · line ${sectionStart + 1}`
         : ` · lines ${sectionStart + 1}–${sectionStart + sectionSize}`);
   updateListen();
@@ -358,6 +377,8 @@ function setSource(newLines, newId, mediaFile = null) {
   ready = false;
   songId = newId;
   songLines = newLines;
+  progressKey = newId ?? (mediaFile ? `file:${mediaFile.name}` : 'demo');
+  progress = loadProgress(progressKey);
   for (const id of ['section-from', 'section-to']) {
     ui(id).replaceChildren(...newLines.map(({ text }, position) => {
       const option = document.createElement('option');
@@ -443,7 +464,10 @@ function playLine(continueFromPrevious = false) {
     advanceAtCueEnd = true;
   }
   const status = ui('playback-status');
-  const previous = continueFromPrevious && playedIndex === index - 1 ? lines[index - 1] : undefined;
+  const before = lines[index - 1];
+  // After a skipped line the song has to jump, so there is nothing to continue from.
+  const previous = continueFromPrevious && playedIndex === index - 1 && before?.at + (before?.count ?? 1) === line.at
+    ? before : undefined;
   if (localPlayer) {
     const media = localPlayer;
     status.textContent = '';
@@ -576,18 +600,18 @@ function advanceLine() {
 }
 ui('next').addEventListener('click', advanceLine);
 ui('restart').addEventListener('click', () => {
+  arrangeLines();
   resetScore();
   renderLine();
   showStage('practice', speaking() ? 'record' : 'answer');
 });
-for (const id of ['level', 'mode', 'group']) {
-  ui(id).addEventListener('change', () => {
-    stopPlayback();
-    arrangeLines();
-    resetScore();
-    renderLine();
-  });
+function startRound() {
+  stopPlayback();
+  arrangeLines();
+  resetScore();
+  renderLine();
 }
+for (const id of ['level', 'mode', 'group', 'focus']) ui(id).addEventListener('change', startRound);
 for (const id of ['section-from', 'section-to']) {
   ui(id).addEventListener('change', () => {
     // Moving one end past the other leaves a section of that single line.
@@ -608,7 +632,9 @@ ui('speed').addEventListener('change', () => {
 });
 ui('repeat').addEventListener('change', updateListen);
 ui('memory').addEventListener('change', () => {
-  if (index < lines.length) renderLine();
+  // Which lines are learned depends on how much of the lyric is shown.
+  if (weakOnly()) startRound();
+  else if (index < lines.length) renderLine();
 });
 
 function setRecordState(state) {
@@ -699,6 +725,9 @@ function showSpeechResult(heard, hinted) {
   const total = words.length;
   const right = words.filter(({ understood, close }) => understood || close).length;
   understoodWords[index] = Math.max(understoodWords[index] ?? 0, right);
+  const results = lineResults(lines[index].text.normalize('NFC'), words.map(({ start, understood, close }) => ({ start, right: understood || close })));
+  for (const { text, ratio } of results) recordLine(progress, text, ui('memory').value, ratio);
+  saveProgress(progressKey, progress);
   renderSpoken(lines[index].text, words);
   const missed = words.filter(({ understood }) => !understood)
     .map(({ text, heard: other, close }) => close

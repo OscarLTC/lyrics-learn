@@ -25,6 +25,7 @@ class CaptionsTest(unittest.TestCase):
                     ("/app.mjs?v=1", "text/javascript", 200),
                     ("/captions.mjs", "text/javascript", 200),
                     ("/recorder.mjs", "text/javascript", 200),
+                    ("/progress.mjs", "text/javascript", 200),
                     ("/logo.svg", "image/svg+xml", 200),
                     ("/favicon.svg", "image/svg+xml", 200),
                     ("/favicon.ico?v=ll-1", "image/x-icon", 200),

@@ -516,7 +516,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
 
     get('next').emit('click');
     get('next').emit('click');
-    assert.equal(get('completion-score').textContent, '6 of 25 words understood');
+    assert.equal(get('completion-score').textContent, '6 of 25 words understood · 1 of 4 lines learned');
 
     get('restart').emit('click');
     assert.equal(get('group-field').hidden, false);
@@ -536,10 +536,36 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     assert.equal(get('progress').textContent, 'Part 1 of 1');
     assert.equal(shown().split('\n').length, 4);
     get('next').emit('click');
-    assert.equal(get('completion-score').textContent, '0 of 25 words understood');
+    assert.equal(get('completion-score').textContent, '0 of 25 words understood · 2 of 4 lines learned');
     get('group').value = '1';
     get('group').emit('change');
     assert.equal(prompt.classList.has('is-long'), false);
+
+    assert.equal(get('focus-field').hidden, false);
+    get('focus').value = 'weak';
+    get('focus').emit('change');
+    assert.equal(get('progress').textContent, 'Line 1 of 2 to learn');
+    assert.equal(shown(), 'We can make it through the rain.');
+    get('memory').value = 'hidden';
+    get('memory').emit('change');
+    assert.equal(get('progress').textContent, 'Line 1 of 4 to learn');
+    get('memory').value = 'shown';
+    get('memory').emit('change');
+    heard = hinted = 'we can make it through the rain';
+    await record();
+    await record();
+    get('next').emit('click');
+    heard = hinted = 'the morning brings another chance';
+    await record();
+    await record();
+    get('next').emit('click');
+    assert.equal(get('completion-score').textContent, '12 of 12 words understood · 4 of 4 lines learned');
+    get('restart').emit('click');
+    assert.equal(get('progress').textContent, 'Line 1 of 4');
+    assert.match(get('feedback').textContent, /learned every line here/);
+    get('focus').value = 'all';
+    get('focus').emit('change');
+    assert.equal(get('feedback').textContent, 'Listen to the line, then record yourself saying it.');
     get('mode').value = 'missing';
     get('mode').emit('change');
     assert.equal(get('memory-field').hidden, true);
