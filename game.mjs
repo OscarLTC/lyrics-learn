@@ -118,8 +118,7 @@ function soundsSame(expected, heard) {
 
 /** Replace the letters of each word with blanks, keeping its first letter on request. */
 export function maskLyric(text, keepFirst = false) {
-  // An apostrophe inside a word does not start a new one.
-  return text.normalize('NFC').replace(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu, (word) => {
+  return text.normalize('NFC').replace(wordPattern, (word) => {
     const blanks = word.replace(/[^'’]/gu, '_');
     return keepFirst ? [...word][0] + blanks.slice(1) : blanks;
   });

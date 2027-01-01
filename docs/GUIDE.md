@@ -60,7 +60,9 @@ These settings are under **Practice options** and work in every practice mode.
 
 ## Speaking practice
 
-Open **Practice options** and set **Practice mode** to **Say the line**. Play the line, select the microphone button, say the lyric and select it again to stop. Speak normally instead of singing, and keep each recording under 18 seconds. Green words were understood. Amber words were almost right: the app recognized them only after checking the lyric, so they count but are worth another try. Red words were not understood, and the app shows what it heard in their place. Use **Play my recording** and **Play line** to compare your voice with the original, record again as often as you like, or select **Next line** at any time. The final score adds up your best attempt at each line.
+Open **Practice options** and set **Practice mode** to **Say the line**. Play the line, select the microphone button, say the lyric and select it again to stop. Speak normally instead of singing, and keep each recording under 18 seconds per line. Green words were understood. Amber words were almost right: the app recognized them only after checking the lyric, so they count but are worth another try. Red words were not understood, and the app shows what it heard in their place. Use **Play my recording** and **Play line** to compare your voice with the original, record again as often as you like, or select **Next line** at any time. The final score adds up your best attempt at each line.
+
+To say more at once, set **Lines per recording** to 2, 4 or **Whole section**. Practice then goes part by part: **Play line** plays the whole part, and one recording covers all of its lines, up to 88 seconds. Changing it starts a new round. Long recordings take longer to check, and the amber "almost right" hint works best in the first half minute.
 
 To learn a song by heart, set **Lyric** in **Practice options** to **First letters** or **Hidden**. The line then shows only the first letter of each word, or only blanks, until your recording has been checked. The result shows the whole lyric with the same colors, and the line is hidden again when you record once more.
 

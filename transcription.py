@@ -9,7 +9,7 @@ from threading import Lock
 DEFAULT_MODEL = os.environ.get("LYRICS_WHISPER_MODEL", "base.en")
 MODEL_PATH = Path(__file__).resolve().parent / "models" / DEFAULT_MODEL
 MAX_DURATION = 600
-MAX_SPEECH_SECONDS = 20
+MAX_SPEECH_SECONDS = 90
 # Each extra worker lets one more recording run at the same time, at the cost of memory.
 MAX_TRANSCRIPTIONS = max(1, int(os.environ.get("LYRICS_MAX_TRANSCRIPTIONS") or 2))
 _model = None

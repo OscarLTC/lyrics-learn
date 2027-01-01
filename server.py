@@ -240,7 +240,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/api/transcribe":
             return self.handle_transcription()
         if self.path == "/api/speech":
-            return self.handle_speech(parse_qs(query).get("lyric", [""])[0][:400])
+            return self.handle_speech(parse_qs(query).get("lyric", [""])[0][:2000])
         if self.headers.get_content_type() != "application/json":
             return self.reply(415, {"error": "Send the video ID as JSON."})
         try:
@@ -335,7 +335,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply(422, {"error": "Could not align the lyrics with this recording."})
 
     def handle_speech(self, lyric):
-        """Transcribe one spoken line in memory. The recording is never written to disk."""
+        """Transcribe a spoken recording in memory. The recording is never written to disk."""
         self.close_connection = True
         if self.headers.get_content_type() != "application/octet-stream":
             return self.reply(415, {"error": "Send an audio recording."})

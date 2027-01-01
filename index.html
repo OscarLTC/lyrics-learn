@@ -159,13 +159,24 @@
               <option value="hard">Hard</option>
             </select>
           </div>
-          <div id="memory-field" class="select-field" hidden>
-            <label for="memory">Lyric</label>
-            <select id="memory">
-              <option value="shown">Shown</option>
-              <option value="first">First letters</option>
-              <option value="hidden">Hidden</option>
-            </select>
+          <div class="field-row">
+            <div id="memory-field" class="select-field" hidden>
+              <label for="memory">Lyric</label>
+              <select id="memory">
+                <option value="shown">Shown</option>
+                <option value="first">First letters</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </div>
+            <div id="group-field" class="select-field" hidden>
+              <label for="group">Lines per recording</label>
+              <select id="group">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="4">4</option>
+                <option value="all">Whole section</option>
+              </select>
+            </div>
           </div>
           <div class="field-row">
             <div class="select-field">
