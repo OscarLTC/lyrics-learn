@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId, compareSpeech } from './game.mjs';
+import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId, compareSpeech, maskLyric, paceText } from './game.mjs';
 
 test('sorts LRC timestamps and preserves repeated lines', () => {
   assert.deepEqual(parseLrc('[ar:Example]\n[00:10.50][00:20.5] Again\n[00:02] First'), [
@@ -101,6 +101,20 @@ test('does not flag a long form that is still being typed', () => {
   assert.equal(partial.complete, false);
   assert.ok(partial.slots.every((slot) => slot.correct));
   assert.equal(checkAnswer('hear youx', 'hear you').extra, 1);
+});
+
+test('pace compares the time taken with the length of the line in the song', () => {
+  assert.equal(paceText(3, 4.29), "Pace: 0.7× the song's speed (you took 4.3 s, the song takes 3.0 s).");
+  assert.equal(paceText(3, 2), "Pace: 1.5× the song's speed (you took 2.0 s, the song takes 3.0 s).");
+  assert.equal(paceText(3, 3.1), "Pace: right on the song's speed (you took 3.1 s, the song takes 3.0 s).");
+  assert.equal(paceText(undefined, 2), '');
+  assert.equal(paceText(3, null), '');
+});
+
+test('masks every word of a lyric, keeping punctuation and optionally first letters', () => {
+  assert.equal(maskLyric("Don't stop, it's 1999!"), "___'_ ____, __'_ ____!");
+  assert.equal(maskLyric("Don't stop, it's 1999!", true), "D__'_ s___, i_'_ 1___!");
+  assert.equal(maskLyric('Café à Paris', true), 'C___ à P____');
 });
 
 test('compares speech by word and reports what was heard instead', () => {

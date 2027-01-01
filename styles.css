@@ -121,13 +121,14 @@ body:has(#practice:not([hidden])) .site-header { padding-block: .5rem; }
 .practice-progress { display: flex; align-items: center; gap: .4rem; }
 .practice-progress svg { display: block; color: var(--muted); }
 #progress { font-weight: 500; }
-#level, #mode { width: 100%; appearance: none; border-color: var(--border); padding-inline-end: 2rem; font-size: .9rem; font-weight: 500; }
-.select-field { position: relative; }
+.select-field select { width: 100%; appearance: none; border-color: var(--border); padding-inline-end: 2rem; font-size: .9rem; font-weight: 500; }
+.select-field { position: relative; min-width: 0; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .select-field::after { position: absolute; inset-inline-end: .8rem; bottom: 1.12rem; width: .35rem; height: .35rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; content: ""; }
 .playback-controls { display: flex; justify-content: center; gap: .45rem; margin-top: .25rem; }
 .playback-controls:has(#record:not([hidden])) #listen { background: var(--inset); border-color: var(--border); color: var(--text); }
-#record .stop-icon, #record[data-state="recording"] .mic-icon { display: none; }
-#record[data-state="recording"] .stop-icon { display: block; }
+.playback-controls .stop-icon, #record[data-state="recording"] .mic-icon, #listen[data-state="repeating"] .play-icon { display: none; }
+#record[data-state="recording"] .stop-icon, #listen[data-state="repeating"] .stop-icon { display: block; }
 #record[data-state="recording"], #record[data-state="recording"]:hover { background: var(--negative); color: var(--page); }
 #record[aria-busy="true"] { opacity: .6; cursor: progress; }
 .typing-area { position: relative; margin-top: clamp(.3rem, 2dvh, 1rem); }
@@ -158,6 +159,10 @@ body:has(#practice:not([hidden])) .site-header { padding-block: .5rem; }
 }
 .typing-letter.is-match, .spoken-word.is-match { color: var(--positive); }
 .typing-letter.is-mismatch, .spoken-word.is-mismatch { color: var(--negative); text-decoration: underline wavy; text-underline-offset: .15em; }
+button.spoken-word { all: unset; cursor: pointer; }
+button.spoken-word:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+/* Blanks run together at the prompt's tight spacing, which hides where words end. */
+.masked-lyric { letter-spacing: .04em; word-spacing: .3em; }
 .spoken-word.is-close { color: var(--accent-text); text-decoration: underline dotted; text-underline-offset: .15em; }
 @media (prefers-reduced-motion: no-preference) {
   .typing-area:has(.prompt.is-correct)::after { animation: correct-glow 500ms ease-out; }
@@ -167,6 +172,7 @@ body:has(#practice:not([hidden])) .site-header { padding-block: .5rem; }
   25% { opacity: .65; }
 }
 .prompt { padding: clamp(.4rem, 2dvh, 1rem) .25rem; font-size: clamp(2rem, 5.1vw, 3.65rem); font-weight: 300; line-height: 1.24; letter-spacing: -.036em; text-align: center; overflow-wrap: anywhere; white-space: pre-wrap; }
+.prompt.is-long { font-size: clamp(1.2rem, 2.7vw, 1.9rem); line-height: 1.45; letter-spacing: -.02em; }
 .slot-word { display: inline-flex; flex-wrap: wrap; justify-content: center; max-width: 100%; gap: .1em; vertical-align: baseline; }
 .letter-slot { display: inline-grid; place-items: center; width: .8em; min-height: 1.25em; border-bottom: 2px solid var(--field); line-height: 1.2; }
 /* Keep empty grid cells on the same text baseline as filled cells. */
@@ -212,6 +218,6 @@ main:has(#completion:not([hidden])) { width: min(48rem, 100% - 2rem); margin-blo
 @keyframes completion-check { from { stroke-dashoffset: 42; } to { stroke-dashoffset: 0; } }
 @media (forced-colors: active) {
   .typing-area:focus-within [data-cursor]::before { border-inline-start-color: Highlight; }
-  #level, #mode { appearance: auto; padding-inline-end: .75rem; }
+  .select-field select { appearance: auto; padding-inline-end: .75rem; }
   .select-field::after { display: none; }
 }

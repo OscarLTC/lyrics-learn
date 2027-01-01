@@ -92,6 +92,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
   let position = 0;
   let boundaryTick;
   let events;
+  let rate;
   t.mock.method(globalThis, 'setInterval', (callback) => {
     boundaryTick = callback;
     return 0;
@@ -102,6 +103,7 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     constructor(_, config) { events = config.events; }
     getCurrentTime() { return position; }
     seekTo(time) { calls.push(['seek', time]); position = time; }
+    setPlaybackRate(value) { rate = value; }
     playVideo() { calls.push(['play']); }
     pauseVideo() { calls.push(['pause']); }
     destroy() {}
@@ -171,6 +173,78 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     get('lyrics').value = '[00:05.00] First line\n[00:07.00] Second line\n[00:09.00] Third line\n[00:11.00]';
     await get('song-form').emit('submit', { preventDefault() {}, submitter: { value: 'subtitles' } });
     events.onReady();
+  });
+
+  await t.test('a section limits practice, and speed and repeat change how its lines play', () => {
+    const listen = get('listen');
+    const choose = (id, value) => {
+      get(id).value = value;
+      get(id).emit('change');
+    };
+    assert.deepEqual(get('section-from').children.map((option) => option.textContent),
+      ['1 · First line', '2 · Second line', '3 · Third line']);
+    assert.equal(get('section-to').value, '2');
+    choose('section-from', '1');
+    assert.equal(get('progress').textContent, 'Line 1 of 2 · lines 2–3');
+    choose('section-to', '0');
+    assert.equal(get('section-from').value, '0');
+    assert.equal(get('progress').textContent, 'Line 1 of 1 · line 1');
+    choose('section-to', '2');
+    assert.equal(get('progress').textContent, 'Line 1 of 3');
+    choose('section-from', '1');
+
+    choose('speed', '0.5');
+    assert.equal(rate, 0.5);
+    choose('speed', '0.75');
+    choose('repeat', 'line');
+    listen.emit('click');
+    assert.equal(rate, 0.75);
+    assert.deepEqual(calls.slice(-2), [['seek', 7], ['play']]);
+    assert.equal(listen.attributes.get('data-state'), 'repeating');
+    assert.equal(listen.attributes.get('aria-label'), 'Stop repeating');
+    // The player reports the new position once a seek lands.
+    const playTo = (time) => {
+      position = time - 1;
+      boundaryTick();
+      position = time;
+      boundaryTick();
+    };
+    let start = calls.length;
+    playTo(9.05);
+    assert.deepEqual(calls.slice(start), [['seek', 7], ['play']]);
+    assert.equal(get('progress').textContent, 'Line 1 of 2 · lines 2–3');
+
+    answer.value = 'Second line';
+    answer.emit('input');
+    start = calls.length;
+    playTo(9.05);
+    assert.equal(get('progress').textContent, 'Line 2 of 2 · lines 2–3');
+    assert.deepEqual(calls.slice(start), [['play']]);
+    listen.emit('click');
+    assert.deepEqual(calls.at(-1), ['pause']);
+    assert.equal(listen.attributes.get('data-state'), 'idle');
+    assert.equal(listen.attributes.get('aria-label'), 'Play line');
+
+    choose('mode', 'speaking');
+    assert.equal(get('repeat-section').disabled, false);
+    choose('repeat', 'section');
+    listen.emit('click');
+    playTo(9.05);
+    assert.equal(get('progress').textContent, 'Line 2 of 2 · lines 2–3');
+    start = calls.length;
+    playTo(11.05);
+    assert.equal(get('progress').textContent, 'Line 1 of 2 · lines 2–3');
+    assert.deepEqual(calls.slice(start), [['seek', 7], ['play']]);
+    listen.emit('click');
+    assert.deepEqual(calls.at(-1), ['pause']);
+
+    choose('mode', 'missing');
+    assert.equal(get('repeat-section').disabled, true);
+    assert.equal(get('repeat').value, 'line');
+    choose('repeat', 'off');
+    choose('speed', '1');
+    choose('section-from', '0');
+    assert.equal(get('progress').textContent, 'Line 1 of 3');
   });
 
   await t.test('song typing waits for the cue boundary after a correct early answer without seeking', () => {
@@ -374,7 +448,12 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
       }
     };
     Object.assign(get('take'), { pause() {} });
-    t.mock.method(globalThis, 'fetch', async (path, { body }) => {
+    let voice;
+    const wordAudio = Object.assign(get('word-audio'), { plays: 0, play() { this.plays += 1; }, pause() {} });
+    t.mock.method(globalThis, 'fetch', async (path, { body } = {}) => {
+      if (path.startsWith('/api/say?')) {
+        return voice ? Response.json(voice) : Response.json({ error: 'No voice.' }, { status: 503 });
+      }
       assert.match(path, /^\/api\/speech\?lyric=\w+/);
       uploads.push(await body.text());
       return Response.json({ text: heard, hinted });
@@ -394,7 +473,35 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     await record();
     assert.deepEqual(uploads, ['voice']);
     assert.equal(tracks[0].stopped, true);
-    assert.equal(get('feedback').textContent, '5 of 6 words understood.\n“breath” sounded like “bread”');
+    assert.equal(get('feedback').textContent, '5 of 6 words understood.\n“breath” sounded like “bread”\nSelect a word in the lyric to hear it.');
+    const said = [];
+    window.speechSynthesis = { cancel() {}, speak: ({ text, rate }) => said.push([text, rate]) };
+    globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    const hear = () => prompt.children.find((item) => item.textContent === 'breath').emit('click');
+    await hear();
+    assert.deepEqual(said, [['breath', 0.7]]);
+    const spanish = { lang: 'es-MX' };
+    const english = { lang: 'en-US' };
+    let voices = [spanish];
+    window.speechSynthesis.getVoices = () => voices;
+    window.speechSynthesis.speak = ({ text, voice }) => said.push([text, voice]);
+    await hear();
+    assert.equal(said.length, 1);
+    assert.match(get('playback-status').textContent, /no English voice/);
+    voices = [spanish, { lang: 'en-GB' }, english];
+    await hear();
+    assert.deepEqual(said.at(-1), ['breath', english]);
+    assert.equal(get('playback-status').textContent, '');
+    voice = { phonemes: 'bɹˈɛθ', audio: 'UklGRg==' };
+    await hear();
+    assert.equal(said.length, 2);
+    assert.equal(get('playback-status').textContent, '“breath” is said /bɹˈɛθ/');
+    assert.equal(wordAudio.src, 'data:audio/wav;base64,UklGRg==');
+    assert.equal(wordAudio.plays, 1);
+    voice = undefined;
+    delete window.speechSynthesis;
+    delete globalThis.SpeechSynthesisUtterance;
+    assert.equal(get('prompt').attributes.get('aria-hidden'), 'false');
     assert.equal(prompt.children.find((item) => item.textContent === 'breath').className, 'spoken-word is-mismatch');
     assert.equal(get('play-take').hidden, false);
     assert.equal(get('record').attributes.get('data-state'), 'idle');
@@ -404,13 +511,32 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     await record();
     await record();
     assert.equal(get('feedback').textContent,
-      '5 of 6 words understood.\nAlmost: “breath” sounded a bit like “bread”\n“again” sounded like “a”');
+      '5 of 6 words understood.\nAlmost: “breath” sounded a bit like “bread”\n“again” sounded like “a”\nSelect a word in the lyric to hear it.');
     assert.equal(prompt.children.find((item) => item.textContent === 'breath').className, 'spoken-word is-close');
 
     heard = hinted = '';
     await record();
     await record();
     assert.match(get('feedback').textContent, /No words were heard/);
+
+    const shown = () => prompt.children.map((part) => part.textContent ?? part).join('');
+    assert.equal(get('memory-field').hidden, false);
+    get('memory').value = 'hidden';
+    get('memory').emit('change');
+    assert.equal(shown(), '____ _ ______ ___ _____ _____.');
+    assert.equal(get('prompt-description').textContent, 'The lyric is hidden. Say it from memory.');
+    get('memory').value = 'first';
+    get('memory').emit('change');
+    assert.equal(shown(), 'T___ a b_____ a__ s____ a____.');
+    assert.equal(get('prompt-description').textContent, 'First letters: T a b a s a.');
+    assert.equal(get('play-take').hidden, true);
+    heard = hinted = 'take a breath and start again';
+    await record();
+    assert.equal(shown(), 'T___ a b_____ a__ s____ a____.');
+    await record();
+    assert.equal(shown(), 'Take a breath and start again.');
+    assert.equal(get('feedback').textContent, 'All 6 words understood!');
+    get('memory').value = 'shown';
 
     get('next').emit('click');
     assert.equal(get('progress').textContent, 'Line 2 of 4');
@@ -419,13 +545,63 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     get('next').emit('click');
     assert.equal(tracks.at(-1).stopped, true);
     assert.equal(get('record').attributes.get('data-state'), 'idle');
-    assert.equal(uploads.length, 3);
+    assert.equal(uploads.length, 4);
 
     get('next').emit('click');
     get('next').emit('click');
-    assert.equal(get('completion-score').textContent, '5 of 25 words understood');
+    assert.equal(get('completion-score').textContent, '6 of 25 words understood · 1 of 4 lines learned');
+
+    get('restart').emit('click');
+    assert.equal(get('group-field').hidden, false);
+    get('group').value = '2';
+    get('group').emit('change');
+    assert.equal(get('progress').textContent, 'Part 1 of 2');
+    assert.equal(shown(), 'Take a breath and start again.\nI left my worries at the door.');
+    assert.equal(prompt.classList.has('is-long'), true);
+    heard = hinted = 'take a breath and start again I left my worries at the floor';
+    await record();
+    await record();
+    assert.equal(get('feedback').textContent, '12 of 13 words understood.\n“door” sounded like “floor”\nSelect a word in the lyric to hear it.');
+    get('next').emit('click');
+    assert.equal(get('progress').textContent, 'Part 2 of 2');
+    get('group').value = 'all';
+    get('group').emit('change');
+    assert.equal(get('progress').textContent, 'Part 1 of 1');
+    assert.equal(shown().split('\n').length, 4);
+    get('next').emit('click');
+    assert.equal(get('completion-score').textContent, '0 of 25 words understood · 2 of 4 lines learned');
+    get('group').value = '1';
+    get('group').emit('change');
+    assert.equal(prompt.classList.has('is-long'), false);
+
+    assert.equal(get('focus-field').hidden, false);
+    get('focus').value = 'weak';
+    get('focus').emit('change');
+    assert.equal(get('progress').textContent, 'Line 1 of 2 to learn');
+    assert.equal(shown(), 'We can make it through the rain.');
+    get('memory').value = 'hidden';
+    get('memory').emit('change');
+    assert.equal(get('progress').textContent, 'Line 1 of 4 to learn');
+    get('memory').value = 'shown';
+    get('memory').emit('change');
+    heard = hinted = 'we can make it through the rain';
+    await record();
+    await record();
+    get('next').emit('click');
+    heard = hinted = 'the morning brings another chance';
+    await record();
+    await record();
+    get('next').emit('click');
+    assert.equal(get('completion-score').textContent, '12 of 12 words understood · 4 of 4 lines learned');
+    get('restart').emit('click');
+    assert.equal(get('progress').textContent, 'Line 1 of 4');
+    assert.match(get('feedback').textContent, /learned every line here/);
+    get('focus').value = 'all';
+    get('focus').emit('change');
+    assert.equal(get('feedback').textContent, 'Listen to the line, then record yourself saying it.');
     get('mode').value = 'missing';
     get('mode').emit('change');
+    assert.equal(get('memory-field').hidden, true);
     get('choose-song').emit('click');
     delete globalThis.navigator;
     delete globalThis.MediaRecorder;

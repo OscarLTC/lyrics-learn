@@ -25,6 +25,7 @@ class CaptionsTest(unittest.TestCase):
                     ("/app.mjs?v=1", "text/javascript", 200),
                     ("/captions.mjs", "text/javascript", 200),
                     ("/recorder.mjs", "text/javascript", 200),
+                    ("/progress.mjs", "text/javascript", 200),
                     ("/logo.svg", "image/svg+xml", 200),
                     ("/favicon.svg", "image/svg+xml", 200),
                     ("/favicon.ico?v=ll-1", "image/x-icon", 200),
@@ -152,6 +153,35 @@ class CaptionsTest(unittest.TestCase):
             "RENDER_EXTERNAL_URL": "https://app.onrender.com/",
         }, clear=True):
             self.assertEqual(default_public_origin(), "https://custom.example.com")
+
+    def test_says_a_word_with_the_local_voice_or_reports_that_it_is_missing(self):
+        from voice import VoiceSetupError
+        with ThreadingHTTPServer((HOST, 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+
+            def get(path):
+                connection = HTTPConnection(HOST, server.server_port, timeout=3)
+                try:
+                    connection.request("GET", path)
+                    with connection.getresponse() as response:
+                        return response.status, json.load(response)
+                finally:
+                    connection.close()
+
+            try:
+                with patch("server.say", side_effect=lambda text: {"phonemes": text.upper(), "audio": "UklGRg=="}) as say:
+                    self.assertEqual(get("/api/say?text=%20through%20%20the%20"),
+                                     (200, {"phonemes": "THROUGH THE", "audio": "UklGRg=="}))
+                    self.assertEqual(get("/api/say?text=...")[0], 400)
+                    self.assertEqual(get("/api/say")[0], 400)
+                    self.assertEqual(get("/api/say?text=" + "a" * 81)[0], 400)
+                    self.assertEqual(say.call_count, 1)
+                    say.side_effect = VoiceSetupError("Install the voice.")
+                    self.assertEqual(get("/api/say?text=through"), (503, {"error": "Install the voice."}))
+            finally:
+                server.shutdown()
+                thread.join(timeout=3)
 
     def test_speech_is_transcribed_in_memory_and_rejects_bad_uploads(self):
         with ThreadingHTTPServer((HOST, 0), Handler) as server:

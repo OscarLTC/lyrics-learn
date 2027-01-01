@@ -1,5 +1,6 @@
-import { answerLetters, checkAnswer, compareSpeech, makeExercise, parseLrc, videoId } from './game.mjs';
+import { answerLetters, checkAnswer, compareSpeech, makeExercise, maskLyric, paceText, parseLrc, videoId } from './game.mjs';
 import { startRecording } from './recorder.mjs';
+import { isLearned, lineResults, loadProgress, recordLine, saveProgress } from './progress.mjs';
 import { captionsToLrc, parseCaptions, phraseCues } from './captions.mjs';
 import { applyReferenceSuggestion, availableReferences, buildFullReferenceDraft, compareReference, referenceSearchUrl, suggestSongSearch } from './reference.mjs';
 
@@ -11,7 +12,15 @@ const demo = [
   'The morning brings another chance.',
 ].map((text) => ({ text }));
 
+let songLines = demo;
+// What is practiced one at a time: the lines of the chosen section, or several of them joined.
 let lines = demo;
+let sectionStart = 0;
+let sectionSize = demo.length;
+let progressKey = 'demo';
+let progress = {};
+// Set when only unlearned lines were asked for and the section has none left.
+let nothingToLearn = false;
 let songId = null;
 let index = 0;
 let correct = 0;
@@ -37,8 +46,12 @@ let draftSource;
 let playedIndex;
 let youtubeBoundaryTimer;
 let cueInProgress = false;
+let demoSpeech;
+let wordRequest = 0;
+let wordSaid = false;
 let advanceAtCueEnd = false;
 const MAX_RECORDING_MS = 18000;
+const MAX_TAKE_MS = 88000;
 let understoodWords = [];
 let recordState = 'idle';
 let recording;
@@ -66,17 +79,52 @@ function clearYoutubeBoundary() {
 }
 
 function stopPlayback() {
+  // A word that is still being fetched or said must not start over the song.
+  wordRequest += 1;
+  if (wordSaid) ui('word-audio').pause();
   cueInProgress = false;
   playedIndex = undefined;
   clearYoutubeBoundary();
   localEnd = undefined;
+  demoSpeech = undefined;
   if (localPlayer) localPlayer.pause();
   else if (!songId) window.speechSynthesis?.cancel();
   else if (ready) player.pauseVideo();
+  updateListen();
 }
 
 const songTyping = () => ui('mode').value === 'typing';
 const speaking = () => ui('mode').value === 'speaking';
+const weakOnly = () => speaking() && ui('focus').value === 'weak';
+const speed = () => Number(ui('speed').value) || 1;
+const repeating = () => ['line', 'section'].includes(ui('repeat').value) && (cueInProgress || Boolean(demoSpeech));
+
+/** Take the chosen section of the song and, when several lines are said at once, join them. */
+function arrangeLines() {
+  const from = Number(ui('section-from').value) || 0;
+  // `at` is the line's place in the song, which tells lines that follow each other from lines that were skipped.
+  const section = songLines.slice(from, Number(ui('section-to').value) + 1).map((line, offset) => ({ ...line, at: from + offset }));
+  const group = ui('group').value;
+  const size = !speaking() ? 1 : group === 'all' ? section.length : Number(group) || 1;
+  const unlearned = weakOnly() ? section.filter(({ text }) => !isLearned(progress, text, ui('memory').value)) : section;
+  nothingToLearn = !unlearned.length;
+  const chosen = nothingToLearn ? section : unlearned;
+  sectionStart = from;
+  sectionSize = section.length;
+  lines = [];
+  for (const line of chosen) {
+    const part = lines.at(-1);
+    const follows = part && part.at + (part.count ?? 1) === line.at;
+    if (!follows || (part.count ?? 1) >= size) lines.push(line);
+    else lines[lines.length - 1] = { ...part, end: line.end, text: `${part.text}\n${line.text}`, count: (part.count ?? 1) + 1 };
+  }
+}
+
+function learnedText() {
+  const section = songLines.slice(sectionStart, sectionStart + sectionSize);
+  const learned = section.filter(({ text }) => isLearned(progress, text, ui('memory').value)).length;
+  return `${learned} of ${section.length} lines learned`;
+}
 
 function resetScore() {
   index = correct = 0;
@@ -86,11 +134,16 @@ function resetScore() {
 function scoreText() {
   if (!speaking()) return `${correct} of ${lines.length} lines correct`;
   const total = lines.reduce((sum, { text }) => sum + compareSpeech('', text).total, 0);
-  return `${understoodWords.reduce((sum, right) => sum + (right ?? 0), 0)} of ${total} words understood`;
+  return `${understoodWords.reduce((sum, right) => sum + (right ?? 0), 0)} of ${total} words understood · ${learnedText()}`;
 }
 
 function updateListen() {
-  ui('listen').disabled = index >= lines.length || ['starting', 'recording'].includes(recordState) || (!localPlayer && (songId ? !ready : !window.speechSynthesis));
+  const button = ui('listen');
+  const label = repeating() ? 'Stop repeating' : 'Play line';
+  button.setAttribute('data-state', repeating() ? 'repeating' : 'idle');
+  button.setAttribute('aria-label', label);
+  button.setAttribute('title', label);
+  button.disabled = index >= lines.length || ['starting', 'recording'].includes(recordState) || (!localPlayer && (songId ? !ready : !window.speechSynthesis));
 }
 
 function renderLine() {
@@ -105,10 +158,18 @@ function renderLine() {
   answered = voice;
   ui('level').disabled = finished;
   ui('difficulty-field').hidden = typing || voice;
+  ui('memory-field').hidden = !voice;
+  ui('group-field').hidden = !voice;
+  ui('focus-field').hidden = !voice;
+  // Following a whole section needs lines that never wait for an answer.
+  ui('repeat-section').disabled = !voice;
+  if (!voice && ui('repeat').value === 'section') ui('repeat').value = 'line';
   ui('answer').hidden = voice;
+  // Spoken results hold words that can be selected, so the prompt cannot stay hidden from screen readers.
+  ui('prompt').setAttribute('aria-hidden', String(!voice));
   ui('answer-label').textContent = typing ? 'Type the full lyric' : 'Type the missing words';
   ui('typing-hint').textContent = voice
-    ? 'Speak normally instead of singing. The result shows which words were understood; it is not a pronunciation grade.'
+    ? 'Speak normally instead of singing. The result shows which words were understood; it is not a pronunciation grade. To practice from memory, show only the first letters or hide the lyric.'
     : typing
     ? 'Type the lyric to advance. Spaces, punctuation, and capitalization are optional.'
     : 'Spaces, punctuation, and capitalization are optional.';
@@ -118,10 +179,14 @@ function renderLine() {
   ui('record').hidden = finished || !voice;
   ui('next').hidden = finished || !voice;
   ui('feedback').classList.remove('sr-only');
-  ui('feedback').textContent = voice && index === 0 ? 'Listen to the line, then record yourself saying it.' : '';
+  ui('feedback').textContent = !voice || index > 0 ? ''
+    : weakOnly() && nothingToLearn ? 'You have learned every line here, so all of them are back for practice.'
+      : 'Listen to the line, then record yourself saying it.';
   ui('progress').textContent = finished
     ? `Practice complete · ${scoreText()}`
-    : `Line ${index + 1} of ${lines.length}`;
+    : `${lines.some(({ count }) => count) ? 'Part' : 'Line'} ${index + 1} of ${lines.length}${weakOnly() && !nothingToLearn ? ' to learn' : ''}`
+      + (sectionSize === songLines.length ? '' : sectionSize === 1 ? ` · line ${sectionStart + 1}`
+        : ` · lines ${sectionStart + 1}–${sectionStart + sectionSize}`);
   updateListen();
   if (finished) {
     stopPlayback();
@@ -164,6 +229,7 @@ function resetPrompt() {
   const prompt = ui('prompt');
   prompt.replaceChildren();
   prompt.classList.remove('is-correct');
+  prompt.classList.remove('is-long');
   slotGroups = [];
   typingLetters = [];
   cursorSlot = undefined;
@@ -286,7 +352,7 @@ async function mountPlayer(id, version) {
         onStateChange({ data }) {
           if (version === sourceVersion && data === 0) {
             clearYoutubeBoundary();
-            finishCue();
+            endCue();
           }
         },
       },
@@ -317,7 +383,20 @@ function setSource(newLines, newId, mediaFile = null) {
   player = undefined;
   ready = false;
   songId = newId;
-  lines = newLines;
+  songLines = newLines;
+  progressKey = newId ?? (mediaFile ? `file:${mediaFile.name}` : 'demo');
+  progress = loadProgress(progressKey);
+  for (const id of ['section-from', 'section-to']) {
+    ui(id).replaceChildren(...newLines.map(({ text }, position) => {
+      const option = document.createElement('option');
+      option.value = String(position);
+      option.textContent = `${position + 1} · ${text.length > 40 ? `${text.slice(0, 39)}…` : text}`;
+      return option;
+    }));
+  }
+  ui('section-from').value = '0';
+  ui('section-to').value = String(newLines.length - 1);
+  arrangeLines();
   resetScore();
   exportLrc = '';
   ui('download').hidden = true;
@@ -337,13 +416,13 @@ for (const media of [ui('local-video'), ui('local-audio')]) {
   media.addEventListener('timeupdate', () => {
     if (media === localPlayer && localEnd !== undefined && media.currentTime >= localEnd) {
       localEnd = undefined;
-      if (!finishCue()) media.pause();
+      if (!endCue()) media.pause();
     }
   });
   media.addEventListener('ended', () => {
     if (media === localPlayer) {
       localEnd = undefined;
-      finishCue();
+      endCue();
     }
   });
 }
@@ -351,8 +430,29 @@ for (const media of [ui('local-video'), ui('local-audio')]) {
 function finishCue() {
   if (!cueInProgress) return false;
   cueInProgress = false;
+  updateListen();
   if (!advanceAtCueEnd) return false;
   advanceLine();
+  return true;
+}
+
+/** The line played to its end: move on, repeat, or report that playback should stop. */
+function endCue() {
+  const active = cueInProgress;
+  return finishCue() || (active && repeatCue());
+}
+
+function repeatCue() {
+  const repeat = ui('repeat').value;
+  if (index >= lines.length) return false;
+  if (repeat === 'line') {
+    playLine();
+    return true;
+  }
+  if (repeat !== 'section' || !speaking()) return false;
+  index = (index + 1) % lines.length;
+  renderLine();
+  playLine(true);
   return true;
 }
 
@@ -371,7 +471,10 @@ function playLine(continueFromPrevious = false) {
     advanceAtCueEnd = true;
   }
   const status = ui('playback-status');
-  const previous = continueFromPrevious && playedIndex === index - 1 ? lines[index - 1] : undefined;
+  const before = lines[index - 1];
+  // After a skipped line the song has to jump, so there is nothing to continue from.
+  const previous = continueFromPrevious && playedIndex === index - 1 && before?.at + (before?.count ?? 1) === line.at
+    ? before : undefined;
   if (localPlayer) {
     const media = localPlayer;
     status.textContent = '';
@@ -380,6 +483,7 @@ function playLine(continueFromPrevious = false) {
     const playbackIndex = index;
     localEnd = line.end;
     if (!canResume(media.currentTime, line, previous)) media.currentTime = line.start;
+    media.playbackRate = speed();
     media.play().catch((error) => {
       if (media === localPlayer && playbackIndex === index && error.name !== 'AbortError') {
         finishCue();
@@ -394,6 +498,7 @@ function playLine(continueFromPrevious = false) {
     cueInProgress = true;
     playedIndex = index;
     if (seeking) player.seekTo(line.start, true);
+    player.setPlaybackRate(speed());
     player.playVideo();
     if (line.end !== undefined) {
       // The iframe may briefly report its old time after a seek.
@@ -407,7 +512,7 @@ function playLine(continueFromPrevious = false) {
         }
         if (position >= line.end) {
           clearYoutubeBoundary();
-          if (!finishCue()) player.pauseVideo();
+          if (!endCue()) player.pauseVideo();
         }
       }, 100);
     }
@@ -415,18 +520,33 @@ function playLine(continueFromPrevious = false) {
     if (!window.speechSynthesis) return;
     status.textContent = '';
     window.speechSynthesis.cancel();
-    const speech = new SpeechSynthesisUtterance(line.text);
-    speech.lang = 'en-US';
-    speech.rate = 0.85;
+    const speech = demoSpeech = englishSpeech(line.text);
+    if (!speech) {
+      status.textContent = NO_ENGLISH_VOICE;
+      return updateListen();
+    }
+    speech.rate = 0.85 * speed();
+    // Some browsers also report the end of a line that was cancelled.
+    speech.onend = () => {
+      if (demoSpeech !== speech) return;
+      demoSpeech = undefined;
+      if (!repeatCue()) updateListen();
+    };
     speech.onerror = ({ error }) => {
+      if (demoSpeech === speech) {
+        demoSpeech = undefined;
+        updateListen();
+      }
       if (error !== 'canceled' && error !== 'interrupted' && !songId) {
         status.textContent = 'The demo could not speak. Check that your browser has an English voice.';
       }
     };
     window.speechSynthesis.speak(speech);
   }
+  updateListen();
 }
 ui('listen').addEventListener('click', () => {
+  if (repeating()) return stopPlayback();
   if (takeUrl) ui('take').pause();
   playLine();
   if (songTyping() && !answered) ui('answer').focus();
@@ -490,17 +610,42 @@ function advanceLine() {
 }
 ui('next').addEventListener('click', advanceLine);
 ui('restart').addEventListener('click', () => {
+  arrangeLines();
   resetScore();
   renderLine();
   showStage('practice', speaking() ? 'record' : 'answer');
 });
-for (const id of ['level', 'mode']) {
+function startRound() {
+  stopPlayback();
+  arrangeLines();
+  resetScore();
+  renderLine();
+}
+for (const id of ['level', 'mode', 'group', 'focus']) ui(id).addEventListener('change', startRound);
+for (const id of ['section-from', 'section-to']) {
   ui(id).addEventListener('change', () => {
+    // Moving one end past the other leaves a section of that single line.
+    const chosen = Number(ui(id).value);
+    const from = Math.min(chosen, Number(ui('section-from').value));
+    const to = Math.max(chosen, Number(ui('section-to').value));
+    ui('section-from').value = String(from);
+    ui('section-to').value = String(to);
+    arrangeLines();
     stopPlayback();
     resetScore();
     renderLine();
   });
 }
+ui('speed').addEventListener('change', () => {
+  if (localPlayer) localPlayer.playbackRate = speed();
+  else if (songId && ready) player.setPlaybackRate(speed());
+});
+ui('repeat').addEventListener('change', updateListen);
+ui('memory').addEventListener('change', () => {
+  // Which lines are learned depends on how much of the lyric is shown.
+  if (weakOnly()) startRound();
+  else if (index < lines.length) renderLine();
+});
 
 function setRecordState(state) {
   recordState = state;
@@ -546,7 +691,7 @@ async function beginRecording() {
     setRecordState('recording');
     renderSpoken(lines[index].text);
     ui('feedback').textContent = 'Recording… Select Stop when you finish the line.';
-    recordingTimer = setTimeout(finishRecording, MAX_RECORDING_MS);
+    recordingTimer = setTimeout(finishRecording, Math.min(MAX_RECORDING_MS * (lines[index].count ?? 1), MAX_TAKE_MS));
   } catch (error) {
     if (controller.signal.aborted) return;
     setRecordState('idle');
@@ -569,8 +714,8 @@ async function finishRecording() {
     ui('take').src = takeUrl;
     ui('play-take').hidden = false;
     const query = new URLSearchParams({ lyric: lines[index].text });
-    const { text, hinted } = await requestJson(`/api/speech?${query}`, 'application/octet-stream', audio, signal);
-    if (!signal.aborted) showSpeechResult(text, hinted);
+    const { text, hinted, seconds } = await requestJson(`/api/speech?${query}`, 'application/octet-stream', audio, signal);
+    if (!signal.aborted) showSpeechResult(text, hinted, seconds);
   } catch (error) {
     if (!signal.aborted) ui('feedback').textContent = error.message;
   } finally {
@@ -578,7 +723,7 @@ async function finishRecording() {
   }
 }
 
-function showSpeechResult(heard, hinted) {
+function showSpeechResult(heard, hinted, seconds) {
   if (!answerLetters(heard).length) {
     ui('feedback').textContent = 'No words were heard. Check your microphone and try again.';
     return;
@@ -590,6 +735,9 @@ function showSpeechResult(heard, hinted) {
   const total = words.length;
   const right = words.filter(({ understood, close }) => understood || close).length;
   understoodWords[index] = Math.max(understoodWords[index] ?? 0, right);
+  const results = lineResults(lines[index].text.normalize('NFC'), words.map(({ start, understood, close }) => ({ start, right: understood || close })));
+  for (const { text, ratio } of results) recordLine(progress, text, ui('memory').value, ratio);
+  saveProgress(progressKey, progress);
   renderSpoken(lines[index].text, words);
   const missed = words.filter(({ understood }) => !understood)
     .map(({ text, heard: other, close }) => close
@@ -597,24 +745,103 @@ function showSpeechResult(heard, hinted) {
       : other ? `“${text}” sounded like “${other}”` : `“${text}” was not heard`);
   ui('feedback').textContent = [
     right < total ? `${right} of ${total} words understood.` : total === 1 ? 'Understood!' : `All ${total} words understood!`,
-    ...missed,
+    // The time means little when much of the line is missing.
+    ...(right / total >= 0.6 ? [paceText(lines[index].end - lines[index].start, seconds)].filter(Boolean) : []),
+    ...missed.slice(0, 6),
+    ...(missed.length > 6 ? [`…and ${missed.length - 6} more, marked in the lyric.`] : []),
+    ...(missed.length ? ['Select a word in the lyric to hear it.'] : []),
   ].join('\n');
+}
+
+const NO_ENGLISH_VOICE = 'This device has no English voice, so words would be read with the wrong sounds. '
+  + 'Add English (United States) speech in your system settings, then restart the browser.';
+
+/**
+ * Prepare English speech. Without a voice chosen by hand, a system that only has voices of another
+ * language reads English with that language's sounds. Returns nothing when no English voice exists.
+ */
+function englishSpeech(text) {
+  const voices = window.speechSynthesis.getVoices?.() ?? [];
+  const english = voices.filter(({ lang }) => /^en\b/i.test(lang));
+  // An empty list means the browser has not reported its voices yet, so the language is the only guide.
+  if (voices.length && !english.length) return undefined;
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = 'en-US';
+  const voice = english.find(({ lang }) => /^en[-_]US$/i.test(lang)) ?? english[0];
+  if (voice) speech.voice = voice;
+  return speech;
+}
+// Browsers load their voices after the first request for them.
+window.speechSynthesis?.getVoices?.();
+
+/** Say a word with the app's own voice and show its sounds, or use the browser's voice without one. */
+async function sayWord(word) {
+  stopPlayback();
+  if (takeUrl) ui('take').pause();
+  window.speechSynthesis?.cancel();
+  const status = ui('playback-status');
+  const request = ++wordRequest;
+  try {
+    const response = await fetch(`/api/say?${new URLSearchParams({ text: word })}`);
+    if (!response.ok) throw new Error('No voice on the server.');
+    const { phonemes, audio } = await response.json();
+    if (request !== wordRequest) return;
+    status.textContent = `“${word}” is said /${phonemes}/`;
+    const player = ui('word-audio');
+    player.src = `data:audio/wav;base64,${audio}`;
+    wordSaid = true;
+    await player.play();
+  } catch (error) {
+    if (request !== wordRequest || error.name === 'AbortError') return;
+    sayWithBrowser(word);
+  }
+}
+
+function sayWithBrowser(word) {
+  const status = ui('playback-status');
+  if (!window.speechSynthesis) {
+    status.textContent = 'This browser cannot say words aloud.';
+    return;
+  }
+  const speech = englishSpeech(word);
+  status.textContent = speech ? '' : NO_ENGLISH_VOICE;
+  if (!speech) return;
+  speech.rate = 0.7;
+  window.speechSynthesis.speak(speech);
 }
 
 function renderSpoken(text, words = []) {
   const prompt = resetPrompt();
   const line = text.normalize('NFC');
+  if (line.includes('\n')) prompt.classList.add('is-long');
+  const memory = ui('memory').value;
+  // The lyric stays out of sight until a recording has been checked.
+  if (!words.length && ['first', 'hidden'].includes(memory)) {
+    const masked = maskLyric(line, memory === 'first');
+    const blanks = document.createElement('span');
+    blanks.className = 'masked-lyric';
+    blanks.setAttribute('aria-hidden', 'true');
+    blanks.textContent = masked;
+    prompt.append(blanks);
+    ui('prompt-description').textContent = memory === 'first'
+      ? `First letters: ${masked.replaceAll('_', '')}` : 'The lyric is hidden. Say it from memory.';
+    return;
+  }
   let cursor = 0;
   for (const { text: word, start, understood, close } of words) {
     if (start > cursor) prompt.append(line.slice(cursor, start));
-    const item = document.createElement('span');
+    const item = document.createElement('button');
+    item.type = 'button';
     item.className = `spoken-word ${understood ? 'is-match' : close ? 'is-close' : 'is-mismatch'}`;
     item.textContent = word;
+    item.setAttribute('aria-label', `${word}, ${understood ? 'understood' : close ? 'almost right' : 'not understood'}. Hear it.`);
+    item.setAttribute('title', `Hear “${word}”`);
+    item.addEventListener('click', () => sayWord(word));
     prompt.append(item);
     cursor = start + word.length;
   }
   if (cursor < line.length) prompt.append(line.slice(cursor));
-  ui('prompt-description').textContent = line;
+  ui('prompt-description').textContent = '';
 }
 
 ui('record').addEventListener('click', () => {

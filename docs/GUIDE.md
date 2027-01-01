@@ -48,9 +48,40 @@ Type the missing letters in order. Spaces, punctuation, and capitalization do no
 
 In Missing words and Song typing, an early correct answer keeps the current line playing and advances naturally when the cue ends, without skipping the remaining audio. If the answer is not yet correct at that point, playback pauses until you get it right. Adjacent lines reuse the current position. **Play line** replays from the selected line's start.
 
+## Sections, speed and repeat
+
+These settings are under **Practice options** and work in every practice mode.
+
+**From line** and **To line** limit practice to one part of the song, such as a verse. The round, the score and **Try again** then cover only those lines. Changing either one starts a new round.
+
+**Speed** plays the song at 0.5×, 0.75× or 1×. A few YouTube videos offer fewer speeds and then play at the nearest one.
+
+**Repeat** set to **This line** plays the current line again and again. In Missing words and Song typing it moves on once your answer is correct. **Whole section**, available in Say the line, plays the section from the current line, shows each lyric as it is sung and starts over after the last line, so you can say the words along with the song. Select the play button again to stop, or start a recording.
+
 ## Speaking practice
 
-Open **Practice options** and set **Practice mode** to **Say the line**. Play the line, select the microphone button, say the lyric and select it again to stop. Speak normally instead of singing, and keep each recording under 18 seconds. Green words were understood. Amber words were almost right: the app recognized them only after checking the lyric, so they count but are worth another try. Red words were not understood, and the app shows what it heard in their place. Use **Play my recording** and **Play line** to compare your voice with the original, record again as often as you like, or select **Next line** at any time. The final score adds up your best attempt at each line.
+Open **Practice options** and set **Practice mode** to **Say the line**. Play the line, select the microphone button, say the lyric and select it again to stop. Speak normally instead of singing, and keep each recording under 18 seconds per line. Green words were understood. Amber words were almost right: the app recognized them only after checking the lyric, so they count but are worth another try. Red words were not understood, and the app shows what it heard in their place. Use **Play my recording** and **Play line** to compare your voice with the original, record again as often as you like, or select **Next line** at any time. The final score adds up your best attempt at each line.
+
+Select any word in the result to hear it said slowly and see its sounds in phonetic symbols, such as “through” /θɹˈuː/. The mark ˈ comes before the stressed part of the word. Use this when a word stays red: listen, say it again, and compare with **Play my recording**. The voice says the word alone, which can differ a little from how the singer runs it into the next word.
+
+The voice runs on the app server and needs a one-time setup, in the same Python environment as the server:
+
+```sh
+py -3.11 -m pip install "piper-tts>=1.9,<2"
+py -3.11 -m piper_tts.download_voices --download-dir models/voice-en en_US-lessac-medium
+```
+
+With Docker, build the image with `--build-arg INSTALL_VOICE=1`. Without this voice the app uses your browser's English voice and cannot show the sounds. If your device has no English voice either, the app says so instead of reading the word with another language's sounds. The spoken demo always uses the browser's voice.
+
+When most of the line was understood, the result also shows your pace: the time you took compared with how long the line lasts in the song. A pace of 0.7× means you were slower than the song, so practicing at 0.75× speed is a good next step. The line's length includes any pause before the next line, so a line that ends in a pause reads as slower than it is sung. The pace is not shown for the spoken demo.
+
+To say more at once, set **Lines per recording** to 2, 4 or **Whole section**. Practice then goes part by part: **Play line** plays the whole part, and one recording covers all of its lines, up to 88 seconds. Changing it starts a new round. Long recordings take longer to check, and the amber "almost right" hint works best in the first half minute.
+
+To learn a song by heart, set **Lyric** in **Practice options** to **First letters** or **Hidden**. The line then shows only the first letter of each word, or only blanks, until your recording has been checked. The result shows the whole lyric with the same colors, and the line is hidden again when you record once more.
+
+The app remembers how each line went the last time you recorded it. A line counts as learned when at least 85% of its words were understood, at the current **Lyric** setting or a harder one, so a line you can say with the lyric hidden is also learned with it shown. The final score shows how many lines of the section you have learned. Set **Lines to practice** to **Only lines not learned yet** to skip the lines you already know; **Try again** then brings back only the ones still missing. Once every line is learned, all of them come back for practice.
+
+This progress is saved in your browser for each YouTube video or file name, not on the server. It stays with that browser and is removed if you clear the site's data. A line that appears more than once in a song, such as a chorus, shares its progress.
 
 The result tells you whether the words were understood; it is not a pronunciation grade. The Whisper model can guess the right word from context when a sound was wrong, and it can also mishear a word you said well. Contractions, digits, dropped endings such as "walkin'" and common words that sound the same are accepted.
 

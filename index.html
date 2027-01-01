@@ -159,6 +159,60 @@
               <option value="hard">Hard</option>
             </select>
           </div>
+          <div id="focus-field" class="select-field" hidden>
+            <label for="focus">Lines to practice</label>
+            <select id="focus">
+              <option value="all">All lines</option>
+              <option value="weak">Only lines not learned yet</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <div id="memory-field" class="select-field" hidden>
+              <label for="memory">Lyric</label>
+              <select id="memory">
+                <option value="shown">Shown</option>
+                <option value="first">First letters</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </div>
+            <div id="group-field" class="select-field" hidden>
+              <label for="group">Lines per recording</label>
+              <select id="group">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="4">4</option>
+                <option value="all">Whole section</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="select-field">
+              <label for="section-from">From line</label>
+              <select id="section-from"></select>
+            </div>
+            <div class="select-field">
+              <label for="section-to">To line</label>
+              <select id="section-to"></select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="select-field">
+              <label for="speed">Speed</label>
+              <select id="speed">
+                <option value="0.5">0.5×</option>
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+              </select>
+            </div>
+            <div class="select-field">
+              <label for="repeat">Repeat</label>
+              <select id="repeat">
+                <option value="off">Off</option>
+                <option value="line">This line</option>
+                <option id="repeat-section" value="section">Whole section</option>
+              </select>
+            </div>
+          </div>
           <p id="typing-hint" class="muted note"></p>
           <p id="timing-note" class="muted note" hidden>Lyric timing is estimated from the audio.</p>
           <div class="actions practice-tools">
@@ -182,7 +236,8 @@
       <p id="feedback" class="feedback" role="status"></p>
       <div class="playback-controls">
         <button id="listen" class="icon-button primary-icon" type="button" aria-label="Play line" title="Play line">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5.5v13l10-6.5Z" fill="currentColor"/></svg>
+          <svg class="play-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5.5v13l10-6.5Z" fill="currentColor"/></svg>
+          <svg class="stop-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg>
         </button>
         <button id="record" class="icon-button primary-icon" type="button" aria-label="Record yourself" title="Record yourself" hidden>
           <svg class="mic-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
@@ -199,6 +254,7 @@
         </button>
       </div>
       <audio id="take" hidden></audio>
+      <audio id="word-audio" hidden></audio>
     </section>
 
     <section id="completion" class="completion" aria-labelledby="completion-heading" hidden>
