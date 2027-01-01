@@ -62,6 +62,8 @@ These settings are under **Practice options** and work in every practice mode.
 
 Open **Practice options** and set **Practice mode** to **Say the line**. Play the line, select the microphone button, say the lyric and select it again to stop. Speak normally instead of singing, and keep each recording under 18 seconds. Green words were understood. Amber words were almost right: the app recognized them only after checking the lyric, so they count but are worth another try. Red words were not understood, and the app shows what it heard in their place. Use **Play my recording** and **Play line** to compare your voice with the original, record again as often as you like, or select **Next line** at any time. The final score adds up your best attempt at each line.
 
+To learn a song by heart, set **Lyric** in **Practice options** to **First letters** or **Hidden**. The line then shows only the first letter of each word, or only blanks, until your recording has been checked. The result shows the whole lyric with the same colors, and the line is hidden again when you record once more.
+
 The result tells you whether the words were understood; it is not a pronunciation grade. The Whisper model can guess the right word from context when a sound was wrong, and it can also mishear a word you said well. Contractions, digits, dropped endings such as "walkin'" and common words that sound the same are accepted.
 
 Recordings are sent only to the app server, transcribed in memory with the same local model, and never saved. The browser asks for microphone access and allows it only on `localhost` or over HTTPS.

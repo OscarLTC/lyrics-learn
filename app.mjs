@@ -1,4 +1,4 @@
-import { answerLetters, checkAnswer, compareSpeech, makeExercise, parseLrc, videoId } from './game.mjs';
+import { answerLetters, checkAnswer, compareSpeech, makeExercise, maskLyric, parseLrc, videoId } from './game.mjs';
 import { startRecording } from './recorder.mjs';
 import { captionsToLrc, parseCaptions, phraseCues } from './captions.mjs';
 import { applyReferenceSuggestion, availableReferences, buildFullReferenceDraft, compareReference, referenceSearchUrl, suggestSongSearch } from './reference.mjs';
@@ -118,13 +118,14 @@ function renderLine() {
   answered = voice;
   ui('level').disabled = finished;
   ui('difficulty-field').hidden = typing || voice;
+  ui('memory-field').hidden = !voice;
   // Following a whole section needs lines that never wait for an answer.
   ui('repeat-section').disabled = !voice;
   if (!voice && ui('repeat').value === 'section') ui('repeat').value = 'line';
   ui('answer').hidden = voice;
   ui('answer-label').textContent = typing ? 'Type the full lyric' : 'Type the missing words';
   ui('typing-hint').textContent = voice
-    ? 'Speak normally instead of singing. The result shows which words were understood; it is not a pronunciation grade.'
+    ? 'Speak normally instead of singing. The result shows which words were understood; it is not a pronunciation grade. To practice from memory, show only the first letters or hide the lyric.'
     : typing
     ? 'Type the lyric to advance. Spaces, punctuation, and capitalization are optional.'
     : 'Spaces, punctuation, and capitalization are optional.';
@@ -585,6 +586,9 @@ ui('speed').addEventListener('change', () => {
   else if (songId && ready) player.setPlaybackRate(speed());
 });
 ui('repeat').addEventListener('change', updateListen);
+ui('memory').addEventListener('change', () => {
+  if (index < lines.length) renderLine();
+});
 
 function setRecordState(state) {
   recordState = state;
@@ -688,6 +692,18 @@ function showSpeechResult(heard, hinted) {
 function renderSpoken(text, words = []) {
   const prompt = resetPrompt();
   const line = text.normalize('NFC');
+  const memory = ui('memory').value;
+  // The lyric stays out of sight until a recording has been checked.
+  if (!words.length && ['first', 'hidden'].includes(memory)) {
+    const masked = maskLyric(line, memory === 'first');
+    const blanks = document.createElement('span');
+    blanks.className = 'masked-lyric';
+    blanks.textContent = masked;
+    prompt.append(blanks);
+    ui('prompt-description').textContent = memory === 'first'
+      ? `First letters: ${masked.replaceAll('_', '')}` : 'The lyric is hidden. Say it from memory.';
+    return;
+  }
   let cursor = 0;
   for (const { text: word, start, understood, close } of words) {
     if (start > cursor) prompt.append(line.slice(cursor, start));

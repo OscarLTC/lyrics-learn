@@ -159,6 +159,8 @@ body:has(#practice:not([hidden])) .site-header { padding-block: .5rem; }
 }
 .typing-letter.is-match, .spoken-word.is-match { color: var(--positive); }
 .typing-letter.is-mismatch, .spoken-word.is-mismatch { color: var(--negative); text-decoration: underline wavy; text-underline-offset: .15em; }
+/* Blanks run together at the prompt's tight spacing, which hides where words end. */
+.masked-lyric { letter-spacing: .04em; word-spacing: .3em; }
 .spoken-word.is-close { color: var(--accent-text); text-decoration: underline dotted; text-underline-offset: .15em; }
 @media (prefers-reduced-motion: no-preference) {
   .typing-area:has(.prompt.is-correct)::after { animation: correct-glow 500ms ease-out; }
