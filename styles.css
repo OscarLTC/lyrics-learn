@@ -170,6 +170,7 @@ body:has(#practice:not([hidden])) .site-header { padding-block: .5rem; }
   25% { opacity: .65; }
 }
 .prompt { padding: clamp(.4rem, 2dvh, 1rem) .25rem; font-size: clamp(2rem, 5.1vw, 3.65rem); font-weight: 300; line-height: 1.24; letter-spacing: -.036em; text-align: center; overflow-wrap: anywhere; white-space: pre-wrap; }
+.prompt.is-long { font-size: clamp(1.2rem, 2.7vw, 1.9rem); line-height: 1.45; letter-spacing: -.02em; }
 .slot-word { display: inline-flex; flex-wrap: wrap; justify-content: center; max-width: 100%; gap: .1em; vertical-align: baseline; }
 .letter-slot { display: inline-grid; place-items: center; width: .8em; min-height: 1.25em; border-bottom: 2px solid var(--field); line-height: 1.2; }
 /* Keep empty grid cells on the same text baseline as filled cells. */

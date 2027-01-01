@@ -12,9 +12,10 @@ const demo = [
 ].map((text) => ({ text }));
 
 let songLines = demo;
-// The lines being practiced: the whole song or the section chosen in the options.
+// What is practiced one at a time: the lines of the chosen section, or several of them joined.
 let lines = demo;
 let sectionStart = 0;
+let sectionSize = demo.length;
 let songId = null;
 let index = 0;
 let correct = 0;
@@ -43,6 +44,7 @@ let cueInProgress = false;
 let demoSpeech;
 let advanceAtCueEnd = false;
 const MAX_RECORDING_MS = 18000;
+const MAX_TAKE_MS = 88000;
 let understoodWords = [];
 let recordState = 'idle';
 let recording;
@@ -86,6 +88,23 @@ const speaking = () => ui('mode').value === 'speaking';
 const speed = () => Number(ui('speed').value) || 1;
 const repeating = () => ['line', 'section'].includes(ui('repeat').value) && (cueInProgress || Boolean(demoSpeech));
 
+/** Take the chosen section of the song and, when several lines are said at once, join them. */
+function arrangeLines() {
+  const from = Number(ui('section-from').value) || 0;
+  const section = songLines.slice(from, Number(ui('section-to').value) + 1);
+  const group = ui('group').value;
+  const size = !speaking() ? 1 : group === 'all' ? section.length : Number(group) || 1;
+  sectionStart = from;
+  sectionSize = section.length;
+  lines = [];
+  for (let first = 0; first < section.length; first += size) {
+    const part = section.slice(first, first + size);
+    lines.push(part.length === 1 ? part[0] : {
+      start: part[0].start, end: part.at(-1).end, text: part.map(({ text }) => text).join('\n'), count: part.length,
+    });
+  }
+}
+
 function resetScore() {
   index = correct = 0;
   understoodWords = [];
@@ -119,6 +138,7 @@ function renderLine() {
   ui('level').disabled = finished;
   ui('difficulty-field').hidden = typing || voice;
   ui('memory-field').hidden = !voice;
+  ui('group-field').hidden = !voice;
   // Following a whole section needs lines that never wait for an answer.
   ui('repeat-section').disabled = !voice;
   if (!voice && ui('repeat').value === 'section') ui('repeat').value = 'line';
@@ -138,9 +158,9 @@ function renderLine() {
   ui('feedback').textContent = voice && index === 0 ? 'Listen to the line, then record yourself saying it.' : '';
   ui('progress').textContent = finished
     ? `Practice complete · ${scoreText()}`
-    : `Line ${index + 1} of ${lines.length}`
-      + (lines.length === songLines.length ? '' : lines.length === 1 ? ` · line ${sectionStart + 1}`
-        : ` · lines ${sectionStart + 1}–${sectionStart + lines.length}`);
+    : `${lines.some(({ count }) => count) ? 'Part' : 'Line'} ${index + 1} of ${lines.length}`
+      + (sectionSize === songLines.length ? '' : sectionSize === 1 ? ` · line ${sectionStart + 1}`
+        : ` · lines ${sectionStart + 1}–${sectionStart + sectionSize}`);
   updateListen();
   if (finished) {
     stopPlayback();
@@ -183,6 +203,7 @@ function resetPrompt() {
   const prompt = ui('prompt');
   prompt.replaceChildren();
   prompt.classList.remove('is-correct');
+  prompt.classList.remove('is-long');
   slotGroups = [];
   typingLetters = [];
   cursorSlot = undefined;
@@ -336,8 +357,7 @@ function setSource(newLines, newId, mediaFile = null) {
   player = undefined;
   ready = false;
   songId = newId;
-  songLines = lines = newLines;
-  sectionStart = 0;
+  songLines = newLines;
   for (const id of ['section-from', 'section-to']) {
     ui(id).replaceChildren(...newLines.map(({ text }, position) => {
       const option = document.createElement('option');
@@ -348,6 +368,7 @@ function setSource(newLines, newId, mediaFile = null) {
   }
   ui('section-from').value = '0';
   ui('section-to').value = String(newLines.length - 1);
+  arrangeLines();
   resetScore();
   exportLrc = '';
   ui('download').hidden = true;
@@ -559,9 +580,10 @@ ui('restart').addEventListener('click', () => {
   renderLine();
   showStage('practice', speaking() ? 'record' : 'answer');
 });
-for (const id of ['level', 'mode']) {
+for (const id of ['level', 'mode', 'group']) {
   ui(id).addEventListener('change', () => {
     stopPlayback();
+    arrangeLines();
     resetScore();
     renderLine();
   });
@@ -574,8 +596,7 @@ for (const id of ['section-from', 'section-to']) {
     const to = Math.max(chosen, Number(ui('section-to').value));
     ui('section-from').value = String(from);
     ui('section-to').value = String(to);
-    sectionStart = from;
-    lines = songLines.slice(from, to + 1);
+    arrangeLines();
     stopPlayback();
     resetScore();
     renderLine();
@@ -634,7 +655,7 @@ async function beginRecording() {
     setRecordState('recording');
     renderSpoken(lines[index].text);
     ui('feedback').textContent = 'Recording… Select Stop when you finish the line.';
-    recordingTimer = setTimeout(finishRecording, MAX_RECORDING_MS);
+    recordingTimer = setTimeout(finishRecording, Math.min(MAX_RECORDING_MS * (lines[index].count ?? 1), MAX_TAKE_MS));
   } catch (error) {
     if (controller.signal.aborted) return;
     setRecordState('idle');
@@ -685,13 +706,15 @@ function showSpeechResult(heard, hinted) {
       : other ? `“${text}” sounded like “${other}”` : `“${text}” was not heard`);
   ui('feedback').textContent = [
     right < total ? `${right} of ${total} words understood.` : total === 1 ? 'Understood!' : `All ${total} words understood!`,
-    ...missed,
+    ...missed.slice(0, 6),
+    ...(missed.length > 6 ? [`…and ${missed.length - 6} more, marked in the lyric.`] : []),
   ].join('\n');
 }
 
 function renderSpoken(text, words = []) {
   const prompt = resetPrompt();
   const line = text.normalize('NFC');
+  if (line.includes('\n')) prompt.classList.add('is-long');
   const memory = ui('memory').value;
   // The lyric stays out of sight until a recording has been checked.
   if (!words.length && ['first', 'hidden'].includes(memory)) {
