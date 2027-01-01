@@ -17,6 +17,7 @@ from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore, Lock
 from lyrics_store import find_lyrics, store_draft, store_review, store_alignment, store_automatic
 from lyric_alignment import AlignmentSetupError, align_lyrics, alignment_runtime
+from voice import MAX_SAY_CHARACTERS, VoiceSetupError, say
 from transcription import MAX_DURATION, MAX_TRANSCRIPTIONS, TranscriptionSetupError, get_model, transcribe_media, transcribe_speech
 
 
@@ -222,6 +223,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "no-store")
             return self.end_headers()
+        if self.path.partition("?")[0] == "/api/say":
+            return self.handle_say(parse_qs(urlsplit(self.path).query).get("text", [""])[0])
         if self.path.startswith("/api/jobs/"):
             state = JOBS.get(self.path.removeprefix("/api/jobs/"))
             return self.reply(200, state) if state else self.reply(404, {"error": "Job not found or expired."})
@@ -334,6 +337,18 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply(500, {"error": "Could not read audio or update the local lyrics library."})
         except Exception:
             self.reply(422, {"error": "Could not align the lyrics with this recording."})
+
+    def handle_say(self, text):
+        """Say a word or a short phrase with the local English voice."""
+        text = " ".join(text.split())
+        if not any(character.isalnum() for character in text) or len(text) > MAX_SAY_CHARACTERS:
+            return self.reply(400, {"error": "Send a word or a short phrase to say."})
+        try:
+            return self.reply(200, say(text))
+        except VoiceSetupError as error:
+            return self.reply(503, {"error": str(error)})
+        except Exception:
+            return self.reply(500, {"error": "The voice could not say this."})
 
     def handle_speech(self, lyric):
         """Transcribe a spoken recording in memory. The recording is never written to disk."""

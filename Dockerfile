@@ -13,6 +13,11 @@ RUN mkdir -p /app/data /app/models && \
     if [ "$INSTALL_WHISPER_MODEL" = "1" ]; then \
       python -c "from faster_whisper.utils import download_model; download_model('${WHISPER_MODEL}', output_dir='/app/models/${WHISPER_MODEL}', use_auth_token=False)"; \
     fi
+ARG INSTALL_VOICE=0
+RUN if [ "$INSTALL_VOICE" = "1" ]; then \
+      pip install --no-cache-dir "piper-tts>=1.9,<2" -c requirements.lock && \
+      python -m piper_tts.download_voices --download-dir /app/models/voice-en en_US-lessac-medium; \
+    fi
 COPY --chown=app:app *.py *.mjs *.js *.html *.css *.svg *.png *.ico *.webmanifest ./
 RUN chown -R app:app /app/data /app/models
 USER 1000:1000

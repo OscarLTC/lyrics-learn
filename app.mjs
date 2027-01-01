@@ -47,6 +47,8 @@ let playedIndex;
 let youtubeBoundaryTimer;
 let cueInProgress = false;
 let demoSpeech;
+let wordRequest = 0;
+let wordSaid = false;
 let advanceAtCueEnd = false;
 const MAX_RECORDING_MS = 18000;
 const MAX_TAKE_MS = 88000;
@@ -77,6 +79,9 @@ function clearYoutubeBoundary() {
 }
 
 function stopPlayback() {
+  // A word that is still being fetched or said must not start over the song.
+  wordRequest += 1;
+  if (wordSaid) ui('word-audio').pause();
   cueInProgress = false;
   playedIndex = undefined;
   clearYoutubeBoundary();
@@ -769,16 +774,37 @@ function englishSpeech(text) {
 // Browsers load their voices after the first request for them.
 window.speechSynthesis?.getVoices?.();
 
-function sayWord(word) {
-  if (!window.speechSynthesis) {
-    ui('playback-status').textContent = 'This browser cannot say words aloud.';
-    return;
-  }
+/** Say a word with the app's own voice and show its sounds, or use the browser's voice without one. */
+async function sayWord(word) {
   stopPlayback();
   if (takeUrl) ui('take').pause();
-  window.speechSynthesis.cancel();
+  window.speechSynthesis?.cancel();
+  const status = ui('playback-status');
+  const request = ++wordRequest;
+  try {
+    const response = await fetch(`/api/say?${new URLSearchParams({ text: word })}`);
+    if (!response.ok) throw new Error('No voice on the server.');
+    const { phonemes, audio } = await response.json();
+    if (request !== wordRequest) return;
+    status.textContent = `“${word}” is said /${phonemes}/`;
+    const player = ui('word-audio');
+    player.src = `data:audio/wav;base64,${audio}`;
+    wordSaid = true;
+    await player.play();
+  } catch (error) {
+    if (request !== wordRequest || error.name === 'AbortError') return;
+    sayWithBrowser(word);
+  }
+}
+
+function sayWithBrowser(word) {
+  const status = ui('playback-status');
+  if (!window.speechSynthesis) {
+    status.textContent = 'This browser cannot say words aloud.';
+    return;
+  }
   const speech = englishSpeech(word);
-  ui('playback-status').textContent = speech ? '' : NO_ENGLISH_VOICE;
+  status.textContent = speech ? '' : NO_ENGLISH_VOICE;
   if (!speech) return;
   speech.rate = 0.7;
   window.speechSynthesis.speak(speech);
