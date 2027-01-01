@@ -11,7 +11,10 @@ const demo = [
   'The morning brings another chance.',
 ].map((text) => ({ text }));
 
+let songLines = demo;
+// The lines being practiced: the whole song or the section chosen in the options.
 let lines = demo;
+let sectionStart = 0;
 let songId = null;
 let index = 0;
 let correct = 0;
@@ -37,6 +40,7 @@ let draftSource;
 let playedIndex;
 let youtubeBoundaryTimer;
 let cueInProgress = false;
+let demoSpeech;
 let advanceAtCueEnd = false;
 const MAX_RECORDING_MS = 18000;
 let understoodWords = [];
@@ -70,13 +74,17 @@ function stopPlayback() {
   playedIndex = undefined;
   clearYoutubeBoundary();
   localEnd = undefined;
+  demoSpeech = undefined;
   if (localPlayer) localPlayer.pause();
   else if (!songId) window.speechSynthesis?.cancel();
   else if (ready) player.pauseVideo();
+  updateListen();
 }
 
 const songTyping = () => ui('mode').value === 'typing';
 const speaking = () => ui('mode').value === 'speaking';
+const speed = () => Number(ui('speed').value) || 1;
+const repeating = () => ['line', 'section'].includes(ui('repeat').value) && (cueInProgress || Boolean(demoSpeech));
 
 function resetScore() {
   index = correct = 0;
@@ -90,7 +98,12 @@ function scoreText() {
 }
 
 function updateListen() {
-  ui('listen').disabled = index >= lines.length || ['starting', 'recording'].includes(recordState) || (!localPlayer && (songId ? !ready : !window.speechSynthesis));
+  const button = ui('listen');
+  const label = repeating() ? 'Stop repeating' : 'Play line';
+  button.setAttribute('data-state', repeating() ? 'repeating' : 'idle');
+  button.setAttribute('aria-label', label);
+  button.setAttribute('title', label);
+  button.disabled = index >= lines.length || ['starting', 'recording'].includes(recordState) || (!localPlayer && (songId ? !ready : !window.speechSynthesis));
 }
 
 function renderLine() {
@@ -105,6 +118,9 @@ function renderLine() {
   answered = voice;
   ui('level').disabled = finished;
   ui('difficulty-field').hidden = typing || voice;
+  // Following a whole section needs lines that never wait for an answer.
+  ui('repeat-section').disabled = !voice;
+  if (!voice && ui('repeat').value === 'section') ui('repeat').value = 'line';
   ui('answer').hidden = voice;
   ui('answer-label').textContent = typing ? 'Type the full lyric' : 'Type the missing words';
   ui('typing-hint').textContent = voice
@@ -121,7 +137,9 @@ function renderLine() {
   ui('feedback').textContent = voice && index === 0 ? 'Listen to the line, then record yourself saying it.' : '';
   ui('progress').textContent = finished
     ? `Practice complete · ${scoreText()}`
-    : `Line ${index + 1} of ${lines.length}`;
+    : `Line ${index + 1} of ${lines.length}`
+      + (lines.length === songLines.length ? '' : lines.length === 1 ? ` · line ${sectionStart + 1}`
+        : ` · lines ${sectionStart + 1}–${sectionStart + lines.length}`);
   updateListen();
   if (finished) {
     stopPlayback();
@@ -286,7 +304,7 @@ async function mountPlayer(id, version) {
         onStateChange({ data }) {
           if (version === sourceVersion && data === 0) {
             clearYoutubeBoundary();
-            finishCue();
+            endCue();
           }
         },
       },
@@ -317,7 +335,18 @@ function setSource(newLines, newId, mediaFile = null) {
   player = undefined;
   ready = false;
   songId = newId;
-  lines = newLines;
+  songLines = lines = newLines;
+  sectionStart = 0;
+  for (const id of ['section-from', 'section-to']) {
+    ui(id).replaceChildren(...newLines.map(({ text }, position) => {
+      const option = document.createElement('option');
+      option.value = String(position);
+      option.textContent = `${position + 1} · ${text.length > 40 ? `${text.slice(0, 39)}…` : text}`;
+      return option;
+    }));
+  }
+  ui('section-from').value = '0';
+  ui('section-to').value = String(newLines.length - 1);
   resetScore();
   exportLrc = '';
   ui('download').hidden = true;
@@ -337,13 +366,13 @@ for (const media of [ui('local-video'), ui('local-audio')]) {
   media.addEventListener('timeupdate', () => {
     if (media === localPlayer && localEnd !== undefined && media.currentTime >= localEnd) {
       localEnd = undefined;
-      if (!finishCue()) media.pause();
+      if (!endCue()) media.pause();
     }
   });
   media.addEventListener('ended', () => {
     if (media === localPlayer) {
       localEnd = undefined;
-      finishCue();
+      endCue();
     }
   });
 }
@@ -351,8 +380,29 @@ for (const media of [ui('local-video'), ui('local-audio')]) {
 function finishCue() {
   if (!cueInProgress) return false;
   cueInProgress = false;
+  updateListen();
   if (!advanceAtCueEnd) return false;
   advanceLine();
+  return true;
+}
+
+/** The line played to its end: move on, repeat, or report that playback should stop. */
+function endCue() {
+  const active = cueInProgress;
+  return finishCue() || (active && repeatCue());
+}
+
+function repeatCue() {
+  const repeat = ui('repeat').value;
+  if (index >= lines.length) return false;
+  if (repeat === 'line') {
+    playLine();
+    return true;
+  }
+  if (repeat !== 'section' || !speaking()) return false;
+  index = (index + 1) % lines.length;
+  renderLine();
+  playLine(true);
   return true;
 }
 
@@ -380,6 +430,7 @@ function playLine(continueFromPrevious = false) {
     const playbackIndex = index;
     localEnd = line.end;
     if (!canResume(media.currentTime, line, previous)) media.currentTime = line.start;
+    media.playbackRate = speed();
     media.play().catch((error) => {
       if (media === localPlayer && playbackIndex === index && error.name !== 'AbortError') {
         finishCue();
@@ -394,6 +445,7 @@ function playLine(continueFromPrevious = false) {
     cueInProgress = true;
     playedIndex = index;
     if (seeking) player.seekTo(line.start, true);
+    player.setPlaybackRate(speed());
     player.playVideo();
     if (line.end !== undefined) {
       // The iframe may briefly report its old time after a seek.
@@ -407,7 +459,7 @@ function playLine(continueFromPrevious = false) {
         }
         if (position >= line.end) {
           clearYoutubeBoundary();
-          if (!finishCue()) player.pauseVideo();
+          if (!endCue()) player.pauseVideo();
         }
       }, 100);
     }
@@ -415,18 +467,30 @@ function playLine(continueFromPrevious = false) {
     if (!window.speechSynthesis) return;
     status.textContent = '';
     window.speechSynthesis.cancel();
-    const speech = new SpeechSynthesisUtterance(line.text);
+    const speech = demoSpeech = new SpeechSynthesisUtterance(line.text);
     speech.lang = 'en-US';
-    speech.rate = 0.85;
+    speech.rate = 0.85 * speed();
+    // Some browsers also report the end of a line that was cancelled.
+    speech.onend = () => {
+      if (demoSpeech !== speech) return;
+      demoSpeech = undefined;
+      if (!repeatCue()) updateListen();
+    };
     speech.onerror = ({ error }) => {
+      if (demoSpeech === speech) {
+        demoSpeech = undefined;
+        updateListen();
+      }
       if (error !== 'canceled' && error !== 'interrupted' && !songId) {
         status.textContent = 'The demo could not speak. Check that your browser has an English voice.';
       }
     };
     window.speechSynthesis.speak(speech);
   }
+  updateListen();
 }
 ui('listen').addEventListener('click', () => {
+  if (repeating()) return stopPlayback();
   if (takeUrl) ui('take').pause();
   playLine();
   if (songTyping() && !answered) ui('answer').focus();
@@ -501,6 +565,26 @@ for (const id of ['level', 'mode']) {
     renderLine();
   });
 }
+for (const id of ['section-from', 'section-to']) {
+  ui(id).addEventListener('change', () => {
+    // Moving one end past the other leaves a section of that single line.
+    const chosen = Number(ui(id).value);
+    const from = Math.min(chosen, Number(ui('section-from').value));
+    const to = Math.max(chosen, Number(ui('section-to').value));
+    ui('section-from').value = String(from);
+    ui('section-to').value = String(to);
+    sectionStart = from;
+    lines = songLines.slice(from, to + 1);
+    stopPlayback();
+    resetScore();
+    renderLine();
+  });
+}
+ui('speed').addEventListener('change', () => {
+  if (localPlayer) localPlayer.playbackRate = speed();
+  else if (songId && ready) player.setPlaybackRate(speed());
+});
+ui('repeat').addEventListener('change', updateListen);
 
 function setRecordState(state) {
   recordState = state;

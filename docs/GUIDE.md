@@ -48,6 +48,16 @@ Type the missing letters in order. Spaces, punctuation, and capitalization do no
 
 In Missing words and Song typing, an early correct answer keeps the current line playing and advances naturally when the cue ends, without skipping the remaining audio. If the answer is not yet correct at that point, playback pauses until you get it right. Adjacent lines reuse the current position. **Play line** replays from the selected line's start.
 
+## Sections, speed and repeat
+
+These settings are under **Practice options** and work in every practice mode.
+
+**From line** and **To line** limit practice to one part of the song, such as a verse. The round, the score and **Try again** then cover only those lines. Changing either one starts a new round.
+
+**Speed** plays the song at 0.5×, 0.75× or 1×. A few YouTube videos offer fewer speeds and then play at the nearest one.
+
+**Repeat** set to **This line** plays the current line again and again. In Missing words and Song typing it moves on once your answer is correct. **Whole section**, available in Say the line, plays the section from the current line, shows each lyric as it is sung and starts over after the last line, so you can say the words along with the song. Select the play button again to stop, or start a recording.
+
 ## Speaking practice
 
 Open **Practice options** and set **Practice mode** to **Say the line**. Play the line, select the microphone button, say the lyric and select it again to stop. Speak normally instead of singing, and keep each recording under 18 seconds. Green words were understood. Amber words were almost right: the app recognized them only after checking the lyric, so they count but are worth another try. Red words were not understood, and the app shows what it heard in their place. Use **Play my recording** and **Play line** to compare your voice with the original, record again as often as you like, or select **Next line** at any time. The final score adds up your best attempt at each line.
