@@ -486,6 +486,25 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     await record();
     assert.match(get('feedback').textContent, /No words were heard/);
 
+    const shown = () => prompt.children.map((part) => part.textContent ?? part).join('');
+    assert.equal(get('memory-field').hidden, false);
+    get('memory').value = 'hidden';
+    get('memory').emit('change');
+    assert.equal(shown(), '____ _ ______ ___ _____ _____.');
+    assert.equal(get('prompt-description').textContent, 'The lyric is hidden. Say it from memory.');
+    get('memory').value = 'first';
+    get('memory').emit('change');
+    assert.equal(shown(), 'T___ a b_____ a__ s____ a____.');
+    assert.equal(get('prompt-description').textContent, 'First letters: T a b a s a.');
+    assert.equal(get('play-take').hidden, true);
+    heard = hinted = 'take a breath and start again';
+    await record();
+    assert.equal(shown(), 'T___ a b_____ a__ s____ a____.');
+    await record();
+    assert.equal(shown(), 'Take a breath and start again.');
+    assert.equal(get('feedback').textContent, 'All 6 words understood!');
+    get('memory').value = 'shown';
+
     get('next').emit('click');
     assert.equal(get('progress').textContent, 'Line 2 of 4');
     assert.equal(get('play-take').hidden, true);
@@ -493,13 +512,14 @@ test('typing fills slots, stays on an incorrect line, and auto-advances only on 
     get('next').emit('click');
     assert.equal(tracks.at(-1).stopped, true);
     assert.equal(get('record').attributes.get('data-state'), 'idle');
-    assert.equal(uploads.length, 3);
+    assert.equal(uploads.length, 4);
 
     get('next').emit('click');
     get('next').emit('click');
-    assert.equal(get('completion-score').textContent, '5 of 25 words understood');
+    assert.equal(get('completion-score').textContent, '6 of 25 words understood');
     get('mode').value = 'missing';
     get('mode').emit('change');
+    assert.equal(get('memory-field').hidden, true);
     get('choose-song').emit('click');
     delete globalThis.navigator;
     delete globalThis.MediaRecorder;

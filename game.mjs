@@ -116,6 +116,15 @@ function soundsSame(expected, heard) {
   return (contractions.get(key) ?? []).some((spelling) => joinLetters(spelling) === b);
 }
 
+/** Replace the letters of each word with blanks, keeping its first letter on request. */
+export function maskLyric(text, keepFirst = false) {
+  // An apostrophe inside a word does not start a new one.
+  return text.normalize('NFC').replace(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu, (word) => {
+    const blanks = word.replace(/[^'’]/gu, '_');
+    return keepFirst ? [...word][0] + blanks.slice(1) : blanks;
+  });
+}
+
 /**
  * Compare a transcript of the player's voice with the lyric. Returns every lyric word with its
  * position in the text, whether it was understood, and what was heard in its place.

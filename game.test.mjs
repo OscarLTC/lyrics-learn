@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId, compareSpeech } from './game.mjs';
+import { answerLetters, checkAnswer, makeExercise, parseLrc, videoId, compareSpeech, maskLyric } from './game.mjs';
 
 test('sorts LRC timestamps and preserves repeated lines', () => {
   assert.deepEqual(parseLrc('[ar:Example]\n[00:10.50][00:20.5] Again\n[00:02] First'), [
@@ -101,6 +101,12 @@ test('does not flag a long form that is still being typed', () => {
   assert.equal(partial.complete, false);
   assert.ok(partial.slots.every((slot) => slot.correct));
   assert.equal(checkAnswer('hear youx', 'hear you').extra, 1);
+});
+
+test('masks every word of a lyric, keeping punctuation and optionally first letters', () => {
+  assert.equal(maskLyric("Don't stop, it's 1999!"), "___'_ ____, __'_ ____!");
+  assert.equal(maskLyric("Don't stop, it's 1999!", true), "D__'_ s___, i_'_ 1___!");
+  assert.equal(maskLyric('Café à Paris', true), 'C___ à P____');
 });
 
 test('compares speech by word and reports what was heard instead', () => {
